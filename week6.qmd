@@ -1,0 +1,849 @@
+---
+title: "Week 6: Visualization, Tables, and Checking Your Work"
+format:
+  html:
+    embed-resources: true
+    toc: true
+editor_options:
+  chunk_output_type: console
+---
+
+# Before we start
+
+The required pre-reading (R for Data Science chapters 1 and 5) covered the basic syntax for ggplot2 (the visualization package we're using) and for pivoting data frames. We're going to focus instead on what plots and tables to make and what to check. Visualization and tables are good places to use AI for help with the code, as the syntax to get things just right can be fiddly. We want to spend our time on more important things, like what to include in a table or plot and how to best represent the data.
+
+# Setup
+
+```{r}
+#| message: false
+library(tidyverse)
+library(gt) # for tables
+```
+
+We'll use data from the [National Health and Nutrition Examination Survey](https://wwwn.cdc.gov/nchs/nhanes/). We're ignoring the study weights that would make this data representative of the population.
+
+Some variables:
+
+- **id**: unique ID for the participant
+- **survey_year**: 2 different survey years: "2009_10" "2011_12"
+- **gender**: male or female
+- **age**: age in years (integer values; ages 80 and over are recorded as 80)
+- **age_decade**: categorical age grouping
+- **education**: education level completed, text values
+- **marital_status**: marital status, text values
+- **work_status**: work status, text values
+- **income_poverty_ratio**: ratio of participant income to the poverty line
+- **weight**: weight in kg
+- **height**: height in cm
+- **pulse**: heart beats per minute
+- **bp_sys1**: first systolic (top) blood pressure measure
+- **bp_dia1**: first diastolic (bottom) blood pressure measure
+- **bp_sys2**: second systolic (top) blood pressure measure
+- **bp_dia2**: second diastolic (bottom) blood pressure measure
+- **bp_sys3**: third systolic (top) blood pressure measure
+- **bp_dia3**: third diastolic (bottom) blood pressure measure
+- **cholesterol**: total cholesterol, in millimoles per liter (mmol/L); multiply by 38.67 to convert to US measure in mg/dL
+- **health_level**: participant-reported overall health level, categorical
+- **sleep_hours**: number of hours of sleep per weeknight, integer values
+- **sleep_trouble**: binary indicator of whether participant has sleep problems (Yes/No)
+- **physically_active**: binary indicator of whether participant participates in at least moderate physical activities (Yes/No)
+
+```{r}
+healthdata <- read_csv("data/nhanes.csv")
+```
+
+We'll make the ordered categorical variables factors so they show up in a sensible order in plots and tables:
+
+```{r}
+healthdata <- healthdata %>%
+  mutate(
+    health_level = factor(health_level,
+                          levels = c("Poor", "Fair", "Good", "Vgood", "Excellent"),
+                          labels = c("Poor", "Fair", "Good", "Very good", "Excellent")),
+    education = factor(education,
+                       levels = c("8th Grade", "9 - 11th Grade", "High School",
+                                  "Some College", "College Grad"))
+  )
+
+count(healthdata, health_level)
+```
+
+# What is the plot for?
+
+Why do we need to plot our data? Can't we just compute the summary statistics? These datasets all have the same summary statistics: <https://static.scientificamerican.com/sciam/assets/Image/2023/saw0224Math31_d4.png>
+
+Before choosing a plot, decide what question you're asking. Most exploratory plots answer one of three questions:
+
+| Question | Example | Common plots |
+|------------------------|------------------------|------------------------|
+| What does the distribution of one variable look like? | What values of cholesterol are typical? Is it skewed? | Histogram, bar chart (categorical) |
+| How does a distribution differ across groups? | Is blood pressure higher in older age groups? | Box plots, faceted histograms, points by group |
+| How are two variables related? | Is the first BP reading similar to the second? | Scatterplot, line plot (time-based data), bar chart (categorical) |
+
+Next, decide what type of variable each one is (continuous or categorical). The question and the variable types together narrow down the choice of plot to a few options.
+
+# Distributions of one variable
+
+## Histograms: the bin width is a choice
+
+A histogram groups values into bins and shows how many observations fall into each. ggplot2 uses 30 bins by default, which is an arbitrary choice, and it tells you so in a message.
+
+```{r}
+ggplot(healthdata, aes(x = pulse)) +
+  geom_histogram()
+```
+
+The jagged pattern comes from how pulse was recorded: every value of pulse is an even number, so with 30 bins some bins catch two possible values and others catch one. The message tells us how to change the number of bins:
+
+```{r}
+ggplot(healthdata, aes(x = pulse)) +
+  geom_histogram(bins = 10)
+```
+
+A better option is a bin width that matches how the data was recorded. With a bin width of 4, each bin covers two possible pulse values. `center` sets where the bins fall: centering a bin on an odd number (81) puts the bin edges on odd numbers too (79, 83, 87, ...), so no pulse value falls exactly on an edge and it's clear which bar each value is in.
+
+```{r}
+ggplot(healthdata, aes(x = pulse)) +
+  geom_histogram(binwidth = 4, center = 81)
+```
+
+These choices can change how the distribution looks and how you interpret it.
+
+::: callout-note
+## Warning messages
+
+The "Removed 35 rows containing non-finite outside the scale range" warning means that 35 observations had missing `pulse` values and aren't in the plot. That's a number worth checking against `sum(is.na(healthdata$pulse))`, and worth reporting if the plot goes in a paper.
+:::
+
+## Comparing a distribution across groups
+
+We can also compare the distribution of variables across a few groups with a histogram. Facet functions make the same plot for each subgroup; stacking the panels vertically lines up the x-axes:
+
+```{r}
+ggplot(healthdata, aes(x = bp_sys1)) +
+  geom_histogram(binwidth = 5) +
+  facet_wrap(vars(physically_active), ncol = 1)
+```
+
+Compare the shapes of the distributions rather than the heights of the bars: if one group is much larger, its bars will be taller everywhere.
+
+Faceted histograms work better than overlaid or stacked histograms, which are hard to read, especially when the distributions overlap a lot. This approach works well for a small number of groups. For more groups, consider a box plot (below), [ridgeline plots](https://r-graph-gallery.com/ridgeline-plot.html), or customized plots.
+
+## Bar charts for categorical variables
+
+Histograms are for continuous variables. `sleep_hours` only takes a handful of whole-number values, and a histogram of it has gaps and uneven bars that hide how the data was recorded:
+
+```{r}
+ggplot(healthdata, aes(x = sleep_hours)) +
+  geom_histogram()
+```
+
+A bar chart, with one bar per value, shows the data as it is.
+
+```{r}
+ggplot(healthdata, aes(x = sleep_hours)) +
+  geom_bar()
+```
+
+To get a label for each bar, instead of a continuous x-axis, first make `sleep_hours` categorical:
+
+```{r}
+healthdata |>
+  mutate(sleep_hours = factor(sleep_hours)) |> 
+  ggplot(aes(x = sleep_hours)) +
+  geom_bar()
+```
+
+Bar charts include NA as a category by default for categorical variables. We can exclude it:
+
+```{r}
+healthdata |>
+  mutate(sleep_hours = factor(sleep_hours)) |> 
+  filter(!is.na(sleep_hours)) |>
+  ggplot(aes(x = sleep_hours)) +
+  geom_bar()
+```
+
+The order of the bars in a bar chart comes from the factor levels, which is why we set them above for `health_level` and `education`.
+
+```{r}
+ggplot(healthdata, aes(x = health_level)) +
+  geom_bar()
+```
+
+## Box plots
+
+A box plot summarizes a distribution with five numbers and flags unusual values. It's compact, which makes it most useful for comparing many groups side by side.
+
+![](images/boxplot_anatomy.png)
+
+The pieces:
+
+- **Median**: the line inside the box. Half the observations are below it, half above.
+- **Q1 and Q3** (the first and third quartiles, or the 25th and 75th percentiles): the edges of the box. A quarter of observations are below Q1, and a quarter are above Q3.
+- **The box**: the middle 50% of the observations. Its width is the **interquartile range (IQR)**, Q3 − Q1, a measure of spread that, like the median, isn't affected by extreme values.
+- **Whiskers**: extend from the box to the most extreme observation that is within 1.5 × IQR of the box. **They are not the minimum and maximum** unless no points fall outside that range.
+- **Points beyond the whiskers**: observations more than 1.5 × IQR beyond the box. These are flagged by a rule, not judged to be errors. In a large sample from a skewed distribution, you'll always have some. Whether a value is an error is a question about the data (is it possible? is it plausible?), not about the box plot.
+
+We can compute these numbers directly to see where the box plot comes from:
+
+```{r}
+quantile(healthdata$cholesterol, probs = c(0.25, 0.5, 0.75), na.rm = TRUE)
+IQR(healthdata$cholesterol, na.rm = TRUE)
+```
+
+```{r}
+#| fig-height: 2.5
+ggplot(healthdata, aes(x = cholesterol)) +
+  geom_boxplot()
+```
+
+### What a box plot hides
+
+A box plot shows nothing about the shape of the distribution inside the box or along the whiskers. For example, `income_poverty_ratio` is capped at 5 in this dataset: anyone with income more than 5 times the poverty line is recorded as 5. About a fifth of participants are at the cap.
+
+```{r}
+#| fig-height: 2.5
+ggplot(healthdata, aes(x = income_poverty_ratio)) +
+  geom_boxplot()
+```
+
+```{r}
+ggplot(healthdata, aes(x = income_poverty_ratio)) +
+  geom_histogram(binwidth = 0.25)
+```
+
+The box plot looks unremarkable. The histogram shows the spike at 5, which matters for how you'd summarize or analyze this variable. Look at a histogram of a variable at least once before relying on its box plot or summary statistics.
+
+### Comparing groups
+
+Box plots are most useful for comparing the distribution of a variable across different groups. To do that, we generally move the continuous variable to the y-axis and add a categorical variable for x to define the groups:
+
+```{r}
+ggplot(healthdata, aes(y = income_poverty_ratio, x = education)) +
+  geom_boxplot()
+```
+
+### Quick check (no code)
+
+```{r}
+ggplot(healthdata, aes(x = health_level, y = cholesterol)) +
+  geom_boxplot()
+```
+
+1.  Which health level group has the highest median cholesterol? Is the difference between groups large compared with the spread within groups?
+2.  Roughly what share of the "Good" group has cholesterol above the top edge of its box? What share is below the median line?
+3.  Which group has the tallest box (the largest IQR)? Why might you be cautious about interpreting that group's box? (Hint: `count(healthdata, health_level)`.)
+4.  What does the `NA` group represent, and should it be in a final version of this plot?
+
+# Small samples
+
+With only a handful of observations, a box plot still draws five summary lines and outlier points, which implies more information than the data has. The "Poor" group above has only 18 people.
+
+Here's a random sample of 8 people from each physical activity group. Each time you run this code you'll get a different sample, so your plots may not look exactly like anyone else's:
+
+```{r}
+small_sample <- healthdata %>%
+  filter(!is.na(cholesterol)) %>%
+  group_by(physically_active) %>%
+  slice_sample(n = 8) %>%  # randomly picks 8 rows per group
+  ungroup()
+
+ggplot(small_sample, aes(x = physically_active, y = cholesterol)) +
+  geom_boxplot()
+```
+
+With small groups, show every observation instead. Some options:
+
+```{r}
+# points, jittered horizontally so they don't overlap
+# height = 0 keeps the values on the y-axis exact
+ggplot(small_sample, aes(x = physically_active, y = cholesterol)) +
+  geom_jitter(width = 0.1, height = 0)
+
+# points on top of a box plot; turn off the box plot's own outlier points
+# so they aren't drawn twice
+ggplot(small_sample, aes(x = physically_active, y = cholesterol)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0.1, height = 0, size = 2)
+
+# points with a line at the median
+ggplot(small_sample, aes(x = physically_active, y = cholesterol)) +
+  stat_summary(fun = median, geom = "crossbar", width = 0.4, color = "red") +
+  geom_jitter(width = 0.1, height = 0, size = 2) 
+```
+
+A rough rule: when groups have fewer than about 20–30 observations, show the individual points. This comes up often in clinical research: pilot studies, lab experiments, and small subgroups of larger studies. The `ggbeeswarm` package has another option (`geom_beeswarm()`) that arranges points so they don't overlap.
+
+A common published version of this problem is a bar chart of group means with error bars. It hides the sample size and the distribution entirely; very different datasets produce the same bars. For more, see Weissgerber et al. (2015), [Beyond bar and line graphs: time for a new data presentation paradigm](https://doi.org/10.1371/journal.pbio.1002128), *PLOS Biology*.
+
+# Making plots readable
+
+The plots above use ggplot2's default labels and appearance, which is fine while you're exploring. A plot you share with someone else needs labels that make sense without reading your code, with units. `labs()` sets the title, axis labels, legend title, and a caption for any ggplot:
+
+```{r}
+ggplot(healthdata, aes(x = age_decade, y = bp_sys1)) +
+  geom_boxplot() +
+  labs(title = "Systolic blood pressure by age group",
+       x = "Age group (years)",
+       y = "Systolic blood pressure (mmHg)",
+       caption = "First of three readings. 72 participants without a reading are excluded.") +
+  theme_bw()
+```
+
+`theme_bw()` is one of several complete themes that change the overall look (others include `theme_minimal()` and `theme_classic()`).
+
+Grid lines help readers judge values against an axis, but lines along a categorical axis (the vertical lines between age groups above) don't add anything. `theme()` can remove them; add it after the complete theme so the complete theme doesn't override it:
+
+```{r}
+ggplot(healthdata, aes(x = age_decade, y = bp_sys1)) +
+  geom_boxplot() +
+  labs(x = "Age group (years)", y = "Systolic blood pressure (mmHg)") +
+  theme_bw() +
+  theme(panel.grid.major.x = element_blank(),   # vertical lines at each age group
+        panel.grid.minor = element_blank())     # the lines in-between marked ticks
+```
+
+To remove all grid lines, use `theme(panel.grid = element_blank())`.
+
+Some other common formatting changes, all on one plot:
+
+```{r}
+healthdata %>%
+  filter(!is.na(health_level)) %>%                       # leave out missing health level
+  ggplot(aes(y = health_level, fill = physically_active)) +  # categories on the y-axis
+  geom_bar(position = "fill") +
+  scale_x_continuous(labels = scales::percent) +        # show proportions as percentages
+  scale_fill_manual(values = c("No" = "grey70", 
+                               "Yes" = "steelblue")) +  # choose colors
+  labs(x = "Percent of participants", y = "Self-reported health",
+       fill = "Physically active") +                    # legend title
+  theme_minimal() +
+  theme(text = element_text(size = 14),                 # bigger text everywhere
+        legend.position = "bottom",                     # move the legend
+        panel.grid.major.y = element_blank(),           # remove grid lines parallel with bars
+        panel.grid.minor.y = element_blank())
+```
+
+Putting categories on the y-axis gives long category labels room without overlapping. To label facet panels with the variable name as well as the value, add `labeller = label_both` to `facet_wrap()`.
+
+Getting formatting exactly right is a good thing to ask AI for help with. The [ggplot2 cheat sheet](https://rstudio.github.io/cheatsheets/html/data-visualization.html) and the [R Graph Gallery](https://r-graph-gallery.com/) are also good places to find options.
+
+# Exercise 1: Comparing distributions
+
+How does systolic blood pressure (`bp_sys1`) differ between people who are and aren't physically active? How does it differ across age groups (`age_decade`)?
+
+Before you make any plots, decide what type of variable each one is, which plots could answer each question, and what you expect to see.
+
+You may want to start by copying the code for a plot above and modifying it.
+
+If you finish your plots with time left, try some alternative plots as well.
+
+```{r}
+
+```
+
+If you use AI to help, things to check include:
+
+- Were any observations dropped? Does that match what `sum(is.na())` tells you?
+- Are the groups in a sensible order on the axis or legend?
+- For histograms: is the bin width reasonable for blood pressure, which is recorded in even numbers? Are the bars aligned in a sensible way?
+- Do the axis labels describe the variables, with units?
+
+# Pivoting: getting data into the shape a plot needs
+
+Each person in `healthdata` has three systolic blood pressure readings, stored in three columns:
+
+```{r}
+healthdata %>%
+  select(id, bp_sys1, bp_sys2, bp_sys3) %>%
+  head()
+```
+
+Suppose we want to compare the distributions of the three readings, with one box plot per reading. What would we put in the x and y spots for our plot when we have 3 different variables?
+
+```{r}
+#| eval: false
+
+ggplot(healthdata, aes(x = "???", y = "???")) + 
+  geom_boxplot()
+```
+
+ggplot2 maps *columns* to parts of the plot (the x-axis, y-axis, color, facets). To put the reading number (1, 2, or 3) on the x-axis, we need a column that contains the reading number, and one column that contains all the blood pressure values. Right now, the reading number is stored in the column names. The data needs a different shape.
+
+This data is **wide**: one row per person, with repeated measurements in separate columns. We need it **long**: one row per person per reading. It's the same information, but with a different unit of observation in each row. Repeated measures and longitudinal data (visits, time points, readings) are the most common reason to reshape clinical data.
+
+![](images/pivot_longer_new.png)
+
+```{r}
+bp_long <- healthdata %>%
+  select(id, bp_sys1, bp_sys2, bp_sys3) %>%  # select just the columns we need
+  pivot_longer(cols = bp_sys1:bp_sys3,
+               names_to = "reading",      # new column name for reading #
+               names_prefix = "bp_sys",   # remove this text from the names
+               values_to = "systolic")    # new column name for bp measures
+
+bp_long
+```
+
+Check the result before using it. We started with 800 people and 3 readings each:
+
+```{r}
+nrow(healthdata) * 3
+nrow(bp_long)
+n_distinct(bp_long$id)
+sum(is.na(bp_long$systolic))
+```
+
+Missing readings became rows with `NA` values; they weren't dropped. Now the plot is straightforward:
+
+```{r}
+ggplot(bp_long, aes(x = reading, y = systolic)) +
+  geom_boxplot()
+```
+
+Long data also makes it possible to follow individuals across measurements, with one line per person. With 800 people that plot would be unreadable, so here's a random sample of 30:
+
+```{r}
+some_ids <- sample(unique(bp_long$id), 30)
+
+bp_long %>%
+  filter(id %in% some_ids) %>%
+  ggplot(aes(x = reading, y = systolic, 
+             group = id)) +  # how to define each line, one per person
+  geom_line(alpha = 0.5)
+```
+
+## Pivoting wider
+
+`pivot_wider()` goes the other way. Data often arrives long (lab results, visits, or anything exported from a database with one row per measurement), and some plots and tables need it wide. A scatterplot of reading 1 vs. reading 2 needs one row per person, with each reading in its own column:
+
+![](images/pivot_wider_new.png)
+
+```{r}
+bp_wide <- bp_long %>%
+  pivot_wider(names_from = reading,      # where to get column names from
+              names_prefix = "reading",  # add "reading" to the start of the column names
+              values_from = systolic)    # where to get the values from
+
+bp_wide
+nrow(bp_wide)
+```
+
+`names_prefix` does opposite things in the two functions. In `pivot_longer()` it removes text from the start of the column names ("bp_sys1" becomes "1"); in `pivot_wider()` it adds text to the start of the new column names ("1" becomes "reading1").
+
+Tables are the other common reason to pivot wider. In a table comparing groups, each group is usually a column, but `count()` outputs data in long format:
+
+```{r}
+healthdata %>%
+  count(physically_active, health_level)
+
+# make one column per physically_active group
+healthdata %>%
+  count(physically_active, health_level) %>%
+  pivot_wider(names_from = physically_active, 
+              values_from = n)
+
+# the other way: one column per health_level
+healthdata %>%
+  count(physically_active, health_level) %>%
+  pivot_wider(names_from = health_level, 
+              values_from = n)
+```
+
+::: callout-tip
+## Pivoting checks
+
+- Before pivoting, `select()` only the columns you need.
+- After `pivot_longer()`, the number of rows should be the original number of rows times the number of columns you combined.
+- After `pivot_wider()`, there should be one row per unit (person, group). If `pivot_wider()` warns that "values are not uniquely identified" and creates list-columns, some id–name combinations appear more than once. That usually means a duplicate in the data or a missing id column.
+- Values taken from column names are text. Text sorts alphabetically, so "week12" comes before "week2". Convert numbers with `parse_number()` or `as.numeric()`, or make a factor with the right levels.
+:::
+
+# Relationships between variables
+
+The plot depends on the variable types.
+
+## Two continuous variables
+
+A scatterplot helps us see the relationship between two continuous variables. How closely does the second blood pressure reading match the first?
+
+```{r}
+ggplot(healthdata, aes(x = bp_sys1, y = bp_sys2)) +
+  geom_point() 
+```
+
+The points are on top of each other because there are 800 people, and only so many different measurement combinations. `alpha` makes points transparent, so areas with many overlapping points look darker.
+
+```{r}
+ggplot(healthdata, aes(x = bp_sys1, y = bp_sys2)) +
+  geom_point(alpha = 0.3) 
+```
+
+Adding a reference line where reading 2 = reading 1 makes this easier to judge than the points alone. Points above the line are people whose second reading was higher.
+
+```{r}
+ggplot(healthdata, aes(x = bp_sys1, y = bp_sys2)) +
+  geom_point(alpha = 0.3) +
+  geom_abline(intercept = 0, slope = 1, color = "red")
+```
+
+## Two categorical variables
+
+Bar charts can be configured in many different ways. Each choice helps answer different questions and make different types of comparisons.
+
+```{r}
+# stacked counts: shows the size of each health level group
+ggplot(healthdata, aes(x = health_level, fill = physically_active)) +
+  geom_bar()
+
+# side by side counts
+ggplot(healthdata, aes(x = health_level, fill = physically_active)) +
+  geom_bar(position = "dodge")
+
+# proportions within each health level: each bar sums to 100%
+# answers "what share of each health level group is physically active?"
+ggplot(healthdata, aes(x = health_level, fill = physically_active)) +
+  geom_bar(position = "fill") +
+  labs(y = "Proportion")
+```
+
+The filled bars make the proportions easy to compare, but hide that the "Poor" bar is based on 18 people and the "Good" bar on 272.
+
+Facets are another option: one bar chart of health level for each physical activity group. This makes it easy to compare the shape of the distribution of health level between the two groups:
+
+```{r}
+ggplot(healthdata, aes(x = health_level)) +
+  geom_bar() +
+  facet_wrap(vars(physically_active), labeller = label_both)
+```
+
+These are counts. The two groups are about the same size here (395 and 405), so the bar heights can be compared directly.
+
+## One categorical and one continuous variable
+
+This is comparing a distribution across groups (see above): box plots, histograms by group, or points by group.
+
+# Exercise 2: Plotting repeated measurements
+
+## Part A
+
+Here is a small dataset of systolic blood pressure at three clinic visits:
+
+```{r}
+visits <- tribble(
+  ~patient, ~sbp_week0, ~sbp_week2, ~sbp_week12,
+  "A",      142,        138,        130,
+  "B",      155,        150,        NA,
+  "C",      128,        131,        126,
+  "D",      160,        149,        141
+)
+visits
+```
+
+Make a line plot with one line per patient, with week on the x-axis and systolic blood pressure on the y-axis.
+
+Before you write code, work out what the data needs to look like for this plot: which columns go on the x-axis, on the y-axis, and in `group`, and how many rows the data should have.
+
+```{r}
+# your code here
+
+```
+
+## Part B
+
+Do the three systolic readings in `healthdata` follow a similar pattern in people who are and aren't physically active? Make box plots of systolic blood pressure by reading number, with one panel for each physical activity group. (`bp_long` from above doesn't include `physically_active`, so start from `healthdata` and keep the columns you'll need.)
+
+```{r}
+# your code here
+
+```
+
+Things to check include:
+
+- Does the data you plotted have the number of rows you expected?
+- Are the weeks or readings in the right order on the x-axis? In Part A, is the spacing right? Weeks 0, 2, and 12 aren't evenly spaced in time, so consider how they should be displayed.
+- What happened to patient B's missing week 12 value? Was it dropped, kept as `NA`, or filled in with something? Does the plot show it correctly?
+
+# Tables in clinical research papers
+
+Most clinical research papers include a table describing the study participants, usually Table 1, and often a second table of outcomes. Readers use Table 1 to judge who the results apply to and, in a trial, whether the groups were comparable at the start of the study.
+
+## Example tables
+
+Some examples of Table 1 in published articles (all free to read):
+
+1.  **A randomized trial:** Wright JT Jr et al. (2015). [A randomized trial of intensive versus standard blood-pressure control](https://pmc.ncbi.nlm.nih.gov/articles/PMC4689591/) (the SPRINT trial). *New England Journal of Medicine*.
+2.  **A cohort study describing one group:** [Resting heart rate and incident atrial fibrillation in Black adults in the Jackson Heart Study](https://doi.org/10.1001/jamanetworkopen.2024.42319) (2024). *JAMA Network Open*.
+3.  **A cohort study comparing groups:** [Smoking cessation and incident cardiovascular disease](https://doi.org/10.1001/jamanetworkopen.2024.42639) (2024). *JAMA Network Open*. This study has more than 5 million participants.
+
+## How a Table 1 is structured
+
+What these tables have in common, and what to aim for in your own:
+
+- **Columns are groups** (treatment arms, exposure groups, cases and controls), often with an overall column. Each column header (or an early row) includes the group's n, so readers know the denominators. A study of one group has a single column.
+- **Rows are variables**, with the levels of categorical variables listed (often indented) under the variable name. Units go in the row label ("Age, years").
+- **Continuous variables** are summarized as mean (SD) unless the distribution is skewed enough that the mean and median are far apart, or the SD is close to or larger than the mean. Then median \[IQR\] is the better choice. Lab values such as triglycerides often look like this. This is where the distribution plots come in: choose the summary after you've looked at the distribution.
+- **Categorical variables** are shown as n (%). Percentages are calculated within each column, so each group's percentages add to 100%. This is the column-percentage choice from week 4.
+- **Missing values** are reported, as their own row, in a separate column (as in the Jackson Heart Study), or in a footnote, and the table says whether percentages include or exclude them.
+- **Decimal places** match the precision of the measurement and what a reader needs: age to one decimal at most, percentages usually as whole numbers or one decimal.
+- **A title and notes** say who is in the table and define abbreviations and summary statistics.
+- **No p-values in a randomized trial's Table 1.** Differences between randomized groups at baseline are due to chance by design, so testing them doesn't answer a useful question (see the [CONSORT statement](https://www.consort-spirit.org/)). Observational studies sometimes include them, and journals differ. With a very large sample, as in the smoking study, nearly every difference has p \< .001, including differences too small to matter.
+
+Outcome tables (often Table 2) follow the same logic: groups as columns, clear denominators, and an appropriate summary for each outcome.
+
+## Why make the table in R?
+
+You'll probably write your paper in Word or something similar, so why not type the numbers into a Word table yourself? Because copying numbers by hand from R output is one of the easiest ways to put errors into a paper, and those errors are hard to spot later. And the numbers will change: a data error gets corrected, a reviewer asks you to exclude a group of participants, or you get an updated data file. If the whole table comes from code, you rerun the code and paste the new table into your paper, with no retyping. The code is also a record of exactly how each number was calculated, including decisions about missing values and denominators.
+
+The goal is a table that's ready to go into your paper as a whole. To get a table made with `gt` (a table package) into Word, save it as a Word file with `gtsave()` (shown at the end of the example below), open that file, and copy the table into your manuscript. You can also render a Quarto document to Word (`format: docx`) and copy the table from there. Change fonts or spacing in Word if you need to, but don't edit the numbers by hand; change the code and rerun it instead.
+
+## Choosing summaries for continuous variables
+
+Before writing any table code, decide how to summarize each continuous variable. Look at the distributions first, and compare the mean and median:
+
+```{r}
+ggplot(healthdata, aes(x = age)) +
+  geom_histogram(binwidth=1, center = 0)
+
+ggplot(healthdata, aes(x = weight)) +
+  geom_histogram(binwidth = 5)
+
+ggplot(healthdata, aes(x = bp_sys1)) +
+  geom_histogram(binwidth = 4, center = 81)
+
+healthdata %>%
+  summarize(age_mean = mean(age),
+            age_median = median(age),
+            age_sd = sd(age),
+            weight_mean = mean(weight),
+            weight_median = median(weight),
+            weight_sd = sd(weight),
+            bp_mean = mean(bp_sys1, na.rm = TRUE),
+            bp_median = median(bp_sys1, na.rm = TRUE),
+            bp_sd = sd(bp_sys1, na.rm = TRUE))
+```
+
+Age isn't normally distributed, but it's roughly symmetric, the mean and median are close, and the standard deviation is small relative to the mean. Mean (SD) describes it well. Ages 80 and over are recorded as 80, but that's only 45 people (6%), so it has little effect on the mean. The table should still say so in a note.
+
+Weight is right-skewed: most people are between about 60 and 100 kg, with a long tail of higher values, some more than twice the median. The tail pulls the mean (about 82 kg) above the median (about 79 kg), but that difference is small compared with the spread (SD about 22 kg), so mean (SD) still describes it well.
+
+Systolic blood pressure is a little right-skewed, but the mean and median are close (122 and 120 mmHg), so mean (SD) is reasonable. 72 participants don't have a reading, and the table should report that.
+
+None of these is skewed enough to need median \[IQR\]. If a variable were, you'd use `median()` and `quantile(x, 0.25)` and `quantile(x, 0.75)` in place of `mean()` and `sd()` in the code below.
+
+## Example: Table 1 code
+
+Here's the code for a Table 1 comparing women and men in this sample, with an overall column. You don't need to be able to write this from memory. Read through the comments to see what each part does, and use it as a model (or something to compare against when an AI tool writes table code for you).
+
+The general approach works for any table, including ones that don't fit a standard template:
+
+1.  Compute each summary by group, and format the results as text the way it should appear in the table (for example, "45.2 (17.1)").
+2.  Stack the pieces into one data frame with columns for variable, level, group, and value.
+3.  Pivot wider so the groups become columns.
+4.  Format with `gt()`, then save it.
+
+```{r}
+# ---- Overall column --------------------------------------------------------
+# Stack a second copy of the data with gender set to "overall". Every summary
+# below is then computed for women, men, and everyone, with no extra code.
+table_data <- bind_rows(
+  healthdata,
+  healthdata %>% mutate(gender = "overall")
+)
+
+# ---- Step 1a: continuous variables -----------------------------------------
+# Each block below makes one row of the table: a value for each group, plus
+# a variable column and a level column saying where the row goes.
+
+# Age: mean (SD). Each number is formatted as text, then paste0() joins the
+# pieces together. scales::number() rounds and keeps trailing zeros
+# (45.0 instead of 45), which round() doesn't. accuracy = 0.1 means
+# 1 decimal place. scales:: means "the number() function from the scales
+# package", which is installed with ggplot2.
+age_row <- table_data %>%
+  group_by(gender) %>%          # one result for each group: female, male, overall
+  summarize(value = paste0(scales::number(mean(age), accuracy = 0.1), " (",
+                           scales::number(sd(age), accuracy = 0.1), ")")) %>%
+  mutate(variable = "Age, years, mean (SD)",
+         level = "")            # no row label: the value sits under the variable name
+
+# Weight: mean (SD), the same way
+weight_row <- table_data %>%
+  group_by(gender) %>%
+  summarize(value = paste0(scales::number(mean(weight), accuracy = 0.1), " (",
+                           scales::number(sd(weight), accuracy = 0.1), ")")) %>%
+  mutate(variable = "Weight, kg, mean (SD)",
+         level = "")
+
+# Systolic blood pressure: mean (SD). na.rm = TRUE because some values are
+# missing.
+bp_row <- table_data %>%
+  group_by(gender) %>%
+  summarize(value = paste0(scales::number(mean(bp_sys1, na.rm = TRUE), accuracy = 0.1), " (",
+                           scales::number(sd(bp_sys1, na.rm = TRUE), accuracy = 0.1), ")")) %>%
+  mutate(variable = "Systolic blood pressure, mmHg, mean (SD)",
+         level = "")
+
+# Systolic blood pressure: number missing. Converted to text so it can go in
+# the same column as the summaries above.
+bp_missing_row <- table_data %>%
+  group_by(gender) %>%
+  summarize(value = as.character(sum(is.na(bp_sys1)))) %>%
+  mutate(variable = "Systolic blood pressure, mmHg, mean (SD)",
+         level = "Missing, n")
+
+# ---- Step 1b: categorical variables, n (%) ---------------------------------
+education_rows <- table_data %>%
+  count(gender, education) %>%  # number of people in each group and level
+  group_by(gender) %>%          # so sum(n) below is the total for each group:
+                                # column percentages
+  mutate(
+    # n (%), e.g. "27 (6%)". scales::percent() multiplies by 100, rounds, and
+    # adds the % sign; accuracy = 1 means whole numbers.
+    value = paste0(n, " (", scales::percent(n / sum(n), accuracy = 1), ")"),
+    variable = "Education, n (%)",
+    level = as.character(education)
+  ) %>%
+  ungroup() %>%
+  select(gender, variable, level, value)
+
+# Health level has missing values. Percentages are calculated among people
+# with a non-missing value, and the missing row shows a count only.
+health_rows <- table_data %>%
+  count(gender, health_level) %>%
+  group_by(gender) %>%
+  mutate(
+    # denominator: total for the group, leaving out the missing row
+    pct = n / sum(n[!is.na(health_level)]),
+    value = if_else(is.na(health_level),
+                    as.character(n),                                   # missing: n only
+                    paste0(n, " (", scales::percent(pct, accuracy = 1), ")")),  # others: n (%)
+    variable = "Self-reported health, n (%)",
+    level = if_else(is.na(health_level), "Missing, n", as.character(health_level))
+  ) %>%
+  ungroup() %>%
+  select(gender, variable, level, value)
+
+# ---- Steps 2 and 3: stack the pieces, then make groups into columns --------
+table1 <- bind_rows(age_row, weight_row, bp_row, bp_missing_row,
+                    education_rows, health_rows) %>%
+  pivot_wider(names_from = gender, values_from = value) %>%
+  select(variable, level, female, male, overall)   # put the columns in order
+
+# ---- Step 4: format with gt -------------------------------------------------
+# Group sizes for the column headers, computed from the data rather than typed
+n_female <- sum(healthdata$gender == "female")
+n_male <- sum(healthdata$gender == "male")
+
+table1_gt <- table1 %>%
+  gt(groupname_col = "variable",   # each variable name becomes a row above its levels
+     rowname_col = "level") %>%    # the level labels become the row labels
+  tab_header(title = "Table 1. Characteristics of NHANES participants by gender") %>%
+  cols_label(female = paste0("Female (n = ", n_female, ")"),
+             male = paste0("Male (n = ", n_male, ")"),
+             overall = paste0("Overall (n = ", nrow(healthdata), ")")) %>%
+  cols_align(align = "center", columns = c(female, male, overall)) %>%
+  tab_source_note("Ages 80 and over are recorded as 80. Percentages are calculated among participants with non-missing values. SD = standard deviation.")
+
+table1_gt
+```
+
+Save it as a Word file, then open the file and copy the table into your paper:
+
+```{r}
+#| eval: false
+gtsave(table1_gt, "table1.docx")
+```
+
+That's a lot of code for one table, and producing code like this is something AI does well. The decisions in it are yours: which summary for each variable, which denominator, how missing values are shown, how many decimal places. Those are what you'll need to check.
+
+## The same table with gtsummary
+
+The [gtsummary](https://www.danieldsjoberg.com/gtsummary/) package's `tbl_summary()` function builds a Table 1 in one step. Install it first with `install.packages("gtsummary")` if needed.
+
+With no options, `tbl_summary()` makes its own choices:
+
+```{r}
+library(gtsummary)
+
+healthdata %>%
+  select(gender, age, weight, bp_sys1, education, health_level) %>%
+  tbl_summary(by = gender)
+```
+
+Compare this to our table. It uses median (Q1, Q3) for every continuous variable, even where mean (SD) would be the better choice; it shows missing values as "Unknown"; it calculates percentages among non-missing values; and it uses the variable names as labels. These are reasonable defaults, but they're decisions, and you should make them on purpose. To make the same choices as our table:
+
+```{r}
+healthdata %>%
+  select(gender, age, weight, bp_sys1, education, health_level) %>%
+  tbl_summary(
+    by = gender,
+    statistic = list(all_continuous() ~ "{mean} ({sd})"),
+    digits = list(all_continuous() ~ 1,
+                  all_categorical() ~ 0),   # whole-number counts and percentages
+    label = list(age ~ "Age, years",
+                 weight ~ "Weight, kg",
+                 bp_sys1 ~ "Systolic blood pressure, mmHg",
+                 education ~ "Education",
+                 health_level ~ "Self-reported health"),
+    missing_text = "Missing, n"
+  ) %>%
+  add_overall(last = TRUE) %>%
+  modify_caption("Table 1. Characteristics of NHANES participants by gender")
+```
+
+Every number matches our table above.
+
+To save a `tbl_summary()` table as a Word file, convert it to a gt table first: `as_gt()`, then `gtsave()` as above.
+
+`tbl_summary()` also guesses whether each variable is continuous or categorical. A numeric variable with only a few distinct values (like `sleep_hours`) may be treated as categorical. Check that each variable was summarized the way you intended.
+
+# Exercise 3: Build a Table 1
+
+Make a small table comparing people who are and aren't physically active, with just two variables:
+
+- Cholesterol: look at its histogram first, and decide whether to use mean (SD) or median \[IQR\].
+- Self-reported health: n (%) for each level.
+
+The table should have the group sizes in the column headers, report missing values for both variables, and have a title. You can adapt the example Table 1 code above or use `tbl_summary()`. If you use AI, tell it which summary you chose for cholesterol and how you want missing values shown.
+
+```{r}
+# your code here
+
+```
+
+Things to check:
+
+- Does each column's n match `count(healthdata, physically_active)`? Did any step drop rows without telling you?
+- Do the health level percentages add to about 100% within each column (not across rows)?
+- Are missing values reported, and is it clear whether the percentages include them?
+- Pick two values in the table and check them yourself with `count()` or `summarize()`.
+- Are the category labels attached to the right numbers, and in a sensible order? (Watch for labels that are swapped or sorted alphabetically.)
+- Is there anything in the table you didn't ask for, like p-values? Should it be there?
+
+# More practice
+
+## Exercise 4
+
+Make three different plots using `gender` and `height`. Use the [ggplot2 cheat sheet](https://rstudio.github.io/cheatsheets/html/data-visualization.html), the [R Graph Gallery](https://r-graph-gallery.com/), or an AI tool to find options. For each, write a sentence about what it shows well and what it hides.
+
+```{r}
+
+```
+
+## Exercise 5
+
+Make a plot and a table to explore whether marital status differs by education level. Which denominator answers the question?
+
+```{r}
+
+```
+
+## Exercise 6
+
+How does systolic blood pressure (`bp_sys1`) change with age? Answer this with at least one type of plot that isn't covered above. Use the [ggplot2 cheat sheet](https://rstudio.github.io/cheatsheets/html/data-visualization.html), the [R Graph Gallery](https://r-graph-gallery.com/), or an AI tool to find options. You can use `age`, `age_decade`, or both.
+
+```{r}
+
+```

@@ -1,0 +1,341 @@
+---
+title: "Week 6 Exercises (Answers)"
+format:
+  html:
+    embed-resources: true
+    toc: true
+project:
+  execute-dir: project
+editor_options:
+  chunk_output_type: console
+---
+
+```{r}
+#| message: false
+library(tidyverse)
+library(gt)
+```
+
+```{r}
+#| message: false
+healthdata <- read_csv("data/nhanes.csv")
+
+healthdata <- healthdata %>%
+  mutate(
+    health_level = factor(health_level,
+                          levels = c("Poor", "Fair", "Good", "Vgood", "Excellent"),
+                          labels = c("Poor", "Fair", "Good", "Very good", "Excellent")),
+    education = factor(education,
+                       levels = c("8th Grade", "9 - 11th Grade", "High School",
+                                  "Some College", "College Grad"))
+  )
+```
+
+
+# Quick check: reading a box plot
+
+```{r}
+ggplot(healthdata, aes(x = health_level, y = cholesterol)) +
+  geom_boxplot()
+
+healthdata %>%
+  group_by(health_level) %>%
+  summarize(n = n(),
+            missing = sum(is.na(cholesterol)),
+            q1 = quantile(cholesterol, 0.25, na.rm = TRUE),
+            median = median(cholesterol, na.rm = TRUE),
+            q3 = quantile(cholesterol, 0.75, na.rm = TRUE))
+```
+
+1. "Good" has the highest median (about 5.1 mmol/L), but the medians of all five groups are within about 0.3 mmol/L of each other, while each box spans more than 1 mmol/L. The differences between groups are small compared with the spread within groups.
+2. About a quarter of the "Good" group is above the top edge of the box (Q3, about 5.8 mmol/L), and half is below the median line. This is true of every box plot, which is the point of the question: the box edges and median are defined by these shares.
+3. "Poor" has the tallest box (the largest IQR), but it's based on only 18 people, so its quartiles could change a lot with a few different people. With groups that small, plotting the points would be better.
+4. `NA` is people with missing self-reported health. It's useful to see while exploring (are people with missing health level different?), but a final plot should either drop it and say so in the caption, or label it clearly as "Missing."
+
+
+# Exercise 1: Comparing distributions
+
+Physical activity is a categorical variable with two groups; `bp_sys1` is continuous. Reasonable plots: box plots by group, faceted histograms, or points by group.
+
+```{r}
+ggplot(healthdata, aes(x = physically_active, y = bp_sys1)) +
+  geom_boxplot() +
+  labs(x = "Physically active", y = "Systolic blood pressure, first reading (mmHg)")
+
+ggplot(healthdata, aes(x = bp_sys1)) +
+  geom_histogram(binwidth = 4) +
+  facet_wrap(vars(physically_active), ncol = 1, labeller = label_both) +
+  labs(x = "Systolic blood pressure, first reading (mmHg)", y = "Number of participants")
+```
+
+Age decade has six ordered groups, so box plots are the most compact choice. Faceted histograms work but are harder to compare across six panels.
+
+```{r}
+ggplot(healthdata, aes(x = age_decade, y = bp_sys1)) +
+  geom_boxplot() +
+  labs(x = "Age group (years)", y = "Systolic blood pressure, first reading (mmHg)")
+
+ggplot(healthdata, aes(x = bp_sys1)) +
+  geom_histogram(binwidth = 4) +
+  facet_wrap(vars(age_decade), ncol = 1) +
+  labs(x = "Systolic blood pressure, first reading (mmHg)", y = "Number of participants")
+```
+
+What the checks should turn up:
+
+```{r}
+sum(is.na(healthdata$bp_sys1))
+
+healthdata %>%
+  group_by(physically_active) %>%
+  summarize(n = n(), missing_bp = sum(is.na(bp_sys1)))
+```
+
+* 72 people have no first systolic reading, so the plots show 728 people, not 800. The warning says "Removed 72 rows." The missing values aren't evenly split: 43 in the not-active group and 29 in the active group.
+* Across age decades the groups range from 90 to 168 people, so in faceted histograms the smaller groups have shorter bars everywhere. Compare the shapes, not the heights, or use box plots. (The two physical activity groups are about the same size, 395 and 405, so this doesn't matter much there.)
+* Blood pressure is recorded in even numbers, so a bin width of 4 or another even number avoids the jagged pattern of the default 30 bins.
+* Age decades sort correctly as text ("20-29" through "70+"), but that's luck. Check it rather than assuming it.
+
+What the plots show: the box plots show that median systolic blood pressure is slightly higher in people who aren't physically active (122 vs. 118 mmHg), with a lot of overlap between the groups; they don't show the shape of each distribution or that 72 people are missing. Median systolic blood pressure rises steadily with age, from 112 mmHg in people in their 20s to 140 in people 70 and over, and the spread increases with age too.
+
+
+# Exercise 2: Plotting repeated measurements
+
+## Part A
+
+The plot needs week on the x-axis, blood pressure on the y-axis, and patient as the group for each line, so the data needs one row per patient per visit, with columns for patient, week, and blood pressure. That's long data: 4 patients × 3 visits = 12 rows.
+
+```{r}
+visits <- tribble(
+  ~patient, ~sbp_week0, ~sbp_week2, ~sbp_week12,
+  "A",      142,        138,        130,
+  "B",      155,        150,        NA,
+  "C",      128,        131,        126,
+  "D",      160,        149,        141
+)
+
+visits_long <- visits %>%
+  pivot_longer(cols = starts_with("sbp"),
+               names_to = "week",
+               names_prefix = "sbp_",
+               values_to = "sbp")
+visits_long
+```
+
+The result has 12 rows and three columns: `patient`, `week`, and `sbp`. Patient B's week 12 value is kept as a row with `NA`.
+
+The `week` column is text: "week0", "week2", "week12". Plotted as is, the weeks are sorted alphabetically, so week 12 comes before week 2:
+
+```{r}
+ggplot(visits_long, aes(x = week, y = sbp, group = patient)) +
+  geom_line()
+```
+
+Converting week to a number fixes the order and also spaces the visits correctly in time (week 2 is much closer to week 0 than to week 12):
+
+```{r}
+visits_long <- visits_long %>%
+  mutate(week = parse_number(week))
+
+ggplot(visits_long, aes(x = week, y = sbp, group = patient)) +
+  geom_line() +
+  geom_point() +
+  scale_x_continuous(breaks = c(0, 2, 12)) +
+  labs(x = "Week", y = "Systolic blood pressure (mmHg)")
+```
+
+Patient B's line stops at week 2. ggplot2 warns that it removed a row with a missing value.
+
+## Part B
+
+Keep `physically_active` when selecting columns, so it's repeated on each of a person's three rows after pivoting:
+
+```{r}
+bp_long_active <- healthdata %>%
+  select(id, physically_active, bp_sys1, bp_sys2, bp_sys3) %>%
+  pivot_longer(cols = bp_sys1:bp_sys3,
+               names_to = "reading",
+               names_prefix = "bp_sys",
+               values_to = "systolic")
+
+nrow(bp_long_active)
+
+ggplot(bp_long_active, aes(x = reading, y = systolic)) +
+  geom_boxplot() +
+  facet_wrap(vars(physically_active), labeller = label_both) +
+  labs(x = "Reading", y = "Systolic blood pressure (mmHg)")
+```
+
+The pattern across readings is similar in both groups: little change from reading to reading, with the physically active group slightly lower throughout.
+
+# Exercise 3: Build a Table 1
+
+Cholesterol is roughly symmetric with a few high values, and the mean and median are nearly the same (5.06 and 5.04 mmol/L), so mean (SD) is the right choice. It's far less skewed than the variables where median [IQR] is needed (SD 1.01 against a mean of 5.06).
+
+```{r}
+ggplot(healthdata, aes(x = cholesterol)) +
+  geom_histogram(binwidth = 0.25)
+
+healthdata %>%
+  summarize(mean = mean(cholesterol, na.rm = TRUE),
+            median = median(cholesterol, na.rm = TRUE))
+```
+
+## Building it step by step
+
+```{r}
+chol_row <- healthdata %>%
+  group_by(physically_active) %>%
+  summarize(value = paste0(scales::number(mean(cholesterol, na.rm = TRUE), accuracy = 0.01), " (",
+                           scales::number(sd(cholesterol, na.rm = TRUE), accuracy = 0.01), ")")) %>%
+  mutate(variable = "Total cholesterol, mmol/L, mean (SD)",
+         level = "")
+
+chol_missing_row <- healthdata %>%
+  group_by(physically_active) %>%
+  summarize(value = as.character(sum(is.na(cholesterol)))) %>%
+  mutate(variable = "Total cholesterol, mmol/L, mean (SD)",
+         level = "Missing, n")
+
+health_rows <- healthdata %>%
+  count(physically_active, health_level) %>%
+  group_by(physically_active) %>%
+  mutate(pct = n / sum(n[!is.na(health_level)]),
+         value = if_else(is.na(health_level), as.character(n),
+                         paste0(n, " (", scales::percent(pct, accuracy = 1), ")")),
+         variable = "Self-reported health, n (%)",
+         level = if_else(is.na(health_level), "Missing, n",
+                         as.character(health_level))) %>%
+  ungroup() %>%
+  select(physically_active, variable, level, value)
+
+small_table <- bind_rows(chol_row, chol_missing_row, health_rows) %>%
+  pivot_wider(names_from = physically_active, values_from = value) %>%
+  select(variable, level, Yes, No)
+
+small_table
+```
+
+Checks before formatting:
+
+```{r}
+count(healthdata, physically_active)
+
+# column percentages among non-missing, to compare with the table
+healthdata %>%
+  filter(!is.na(health_level)) %>%
+  count(physically_active, health_level) %>%
+  group_by(physically_active) %>%
+  mutate(pct = round(100 * n / sum(n)))
+
+# cholesterol mean, SD, and missing by group
+healthdata %>%
+  group_by(physically_active) %>%
+  summarize(mean = mean(cholesterol, na.rm = TRUE),
+            sd = sd(cholesterol, na.rm = TRUE),
+            missing = sum(is.na(cholesterol)))
+```
+
+```{r}
+n_yes <- sum(healthdata$physically_active == "Yes")
+n_no <- sum(healthdata$physically_active == "No")
+
+small_table %>%
+  gt(groupname_col = "variable", rowname_col = "level") %>%
+  tab_header(title = "Cholesterol and self-reported health by physical activity, NHANES participants") %>%
+  cols_label(Yes = paste0("Physically active (n = ", n_yes, ")"),
+             No = paste0("Not physically active (n = ", n_no, ")")) %>%
+  cols_align(align = "center", columns = c(Yes, No)) %>%
+  tab_source_note("Physically active: participates in at least moderate physical activity. Percentages are calculated among participants with non-missing values. SD = standard deviation.")
+```
+
+## With tbl_summary()
+
+```{r}
+library(gtsummary)
+
+healthdata %>%
+  select(physically_active, cholesterol, health_level) %>%
+  tbl_summary(
+    by = physically_active,
+    statistic = list(cholesterol ~ "{mean} ({sd})"),
+    digits = list(cholesterol ~ 2,
+                  all_categorical() ~ 0),
+    label = list(cholesterol ~ "Total cholesterol, mmol/L",
+                 health_level ~ "Self-reported health"),
+    missing_text = "Missing, n"
+  ) %>%
+  modify_header(stat_1 = "**Not physically active**  \nN = {n}",
+                stat_2 = "**Physically active**  \nN = {n}") %>%
+  modify_caption("Cholesterol and self-reported health by physical activity, NHANES participants")
+```
+
+Without `modify_header()`, the column headers would be the values of `physically_active` ("No" and "Yes"), which aren't clear on their own. `stat_1` and `stat_2` are the groups in the order of their values, so "No" comes first.
+
+Things AI output commonly gets wrong here, which the checks should catch: row instead of column percentages; percentages computed with missing values in the denominator without saying so; dropping rows with any missing value before summarizing (`na.omit()` or `drop_na()` on the whole data frame), which changes the n for both variables; "Yes"/"No" columns mislabeled or swapped; health levels sorted alphabetically; and p-values added without being asked.
+
+
+# More practice
+
+## Exercise 4
+
+```{r}
+ggplot(healthdata, aes(x = gender, y = height)) +
+  geom_boxplot()
+
+ggplot(healthdata, aes(x = height)) +
+  geom_histogram(binwidth = 2) +
+  facet_wrap(vars(gender), ncol = 1)
+
+ggplot(healthdata, aes(x = gender, y = height)) +
+  geom_violin()
+```
+
+Box plots compare medians and spread compactly but hide shape; faceted histograms show the shape of each distribution and, stacked vertically, make the overlap easy to see; violin plots show shape for each group but hide the sample size.
+
+## Exercise 5
+
+The question is whether marital status differs by education level, so the denominator is each education group: what share of each education group is in each marital status category.
+
+```{r}
+ggplot(healthdata, aes(y = education, fill = marital_status)) +
+  geom_bar(position = "fill") +
+  labs(x = "Proportion", y = "Education")
+
+healthdata %>%
+  count(education, marital_status) %>%
+  group_by(education) %>%
+  mutate(pct = round(100 * n / sum(n))) %>%
+  select(-n) %>%
+  pivot_wider(names_from = marital_status, values_from = pct, values_fill = 0)
+```
+
+## Exercise 6
+
+Many plots would work. Some options:
+
+```{r}
+# scatterplot with a smoothed trend line
+ggplot(healthdata, aes(x = age, y = bp_sys1)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth() +
+  labs(x = "Age (years)", y = "Systolic blood pressure, first reading (mmHg)")
+
+# 2D histogram: counts in rectangular bins, shown by color
+ggplot(healthdata, aes(x = age, y = bp_sys1)) +
+  geom_bin_2d(binwidth = c(5, 10)) +
+  labs(x = "Age (years)", y = "Systolic blood pressure, first reading (mmHg)")
+
+# violin plots by age group
+ggplot(healthdata, aes(x = age_decade, y = bp_sys1)) +
+  geom_violin() +
+  labs(x = "Age group (years)", y = "Systolic blood pressure, first reading (mmHg)")
+```
+
+All three drop the 72 people with no reading.
+
+* The smoothed line shows the average trend across age: blood pressure rises slowly through middle age and faster in the oldest groups. It hides the spread around the line, unless the points are kept, and the shaded band is uncertainty about the average, not the range of individual values. `geom_smooth()` picks a smoothing method for you (and says so in a message); that's a default worth knowing about.
+* The 2D histogram solves overplotting by counting instead of drawing every point, so it's clear where most people are. Like a regular histogram, it depends on the bin sizes, and individual values are lost.
+* Violin plots show the shape of each age group's distribution, including the longer upper tail in older groups, which box plots hide. They don't show how many people are in each group, and the smoothed outline can suggest values where there's no data.
+
+Whatever the plot, the column of people at age 80 (everyone 80 and over) is worth noticing: it's a feature of how the data was recorded, not of blood pressure.
