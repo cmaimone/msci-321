@@ -58,3 +58,7 @@ rsconnect/
 
 /.quarto/
 **/*.quarto_ipynb
+
+# Rendered HTML output (animations/*.html are source and stay tracked)
+/week*.html
+exercise_answers/*.html

@@ -1,695 +1,685 @@
 ---
-title: "Week 7: Summary Measures"
+title: "Week 7: Standard Errors and Confidence Intervals"
 format:
   html:
     embed-resources: true
-editor_options: 
+    toc: true
+    html-math-method: mathml
+editor_options:
   chunk_output_type: console
 ---
+
+# Before we start
+
+The pre-reading covered the concepts behind today: populations and samples, common probability distributions, sampling distributions, standard errors, the central limit theorem, and what a confidence interval means. Today is about doing it: computing standard errors and confidence intervals in R, step by step and with functions, choosing the right method for means and for proportions, and deciding when a method's assumptions are a problem for your data.
+
+Here's a sentence like one you'd find in the results section of a paper:
+
+> Mean systolic blood pressure at baseline was 128 mmHg (95% CI 124 to 132) among 60 participants.
+
+By the end of today you should be able to produce a sentence like this from data, explain each number in it, and say whether the method behind it was a reasonable choice.
 
 # Setup
 
 ```{r}
+#| message: false
 library(tidyverse)
+
+# A plain theme for all of today's plots: axis lines and tick marks, no grid lines
+theme_set(theme_classic() + theme(strip.background = element_blank()))
 ```
 
-We'll use data from the [National Health and Nutrition Examination Survey](https://wwwn.cdc.gov/nchs/nhanes/).  We're ignoring study weights that would make this data representative of the population.
-
-Some variables:
-
-* **id**: unique ID for the participant
-* **survey_year**: 2 different survey years: "2009_10" "2011_12"
-* **gender**: male or female
-* **age**: age in years (integer values)
-* **age_decade**: categorical age grouping
-* **education**: education level completed, text values
-* **marital_status**: marital status, text values
-* **work_status**: work status, text values
-* **income_poverty_ratio**: ratio of participant income to the poverty line
-* **weight**: weight in kg
-* **height**: height in cm
-* **pulse**: heart beats per minute 
-* **bp_sys1**: first systolic (top) blood pressure measure
-* **bp_dia1**: first diastolic (bottom) blood pressure measure
-* **bp_sys2**: second systolic (top) blood pressure measure
-* **bp_dia2**: second diastolic (bottom) blood pressure measure
-* **bp_sys3**: third systolic (top) blood pressure measure
-* **bp_dia3**: third diastolic (bottom) blood pressure measure
-* **cholesterol**: total cholesterol, in millimoles per liter (mmol/L); multiply by 38.67 to convert to US measure in mg/dL
-* **health_level**: participant-reported overall health level, categorical
-* **sleep_hours**: number of hours of sleep per weeknight, integer values
-* **sleep_trouble**: binary indicator of whether participant has sleep problems (Yes/No)
-* **physically_active**: binary indicator of whether participant participates in at least moderate physical activities (Yes/No)
-
+We'll use the same NHANES data as last week. Today we treat it the way you'd treat data in a real study: as one sample from a larger population whose true values we don't know. As before, we're ignoring the survey weights that would make this data representative of the US population.
 
 ```{r}
+#| message: false
 healthdata <- read_csv("data/nhanes.csv")
+
+healthdata <- healthdata %>%
+  mutate(
+    health_level = factor(health_level,
+                          levels = c("Poor", "Fair", "Good", "Vgood", "Excellent"),
+                          labels = c("Poor", "Fair", "Good", "Very good", "Excellent"))
+  )
 ```
 
+# Key ideas from the pre-reading
 
+- A **statistic** computed from a sample (a mean, a proportion) is an estimate of a population **parameter**. A different sample would give a different estimate.
+- The **standard deviation** (SD) describes how much individual values vary. The **standard error** (SE) describes how much an estimate would vary from sample to sample. For a mean, SE = s/√n.
+- By the **central limit theorem**, the sampling distribution of a mean is close to normal when the sample is large enough, even if the data aren't normal. How large is large enough depends on the data.
+- A **confidence interval** has the form estimate ± multiplier × SE. For a 95% CI, the multiplier is about 2: 1.96 from the normal distribution, or a bit more from the t distribution when the sample is small.
+- 95% describes the method: across many studies, 95% of intervals computed this way contain the true value. A CI is about the estimate, not about individual patients.
 
-# R Probability Distribution Functions
+# Getting numbers from distributions
 
-Sometimes we need to work with theoretical statistical distributions.  R has functions to get information about many common distributions.  For each distribution, there are 4 functions.  For the normal distribution, for example, there are:
+R has four functions for every common distribution. For the normal distribution:
 
-* pnorm(x): what proportion of the distribution is below the value x.  This is used to compute the p-value for a statistic that follows the normal distribution.
-* qnorm(x): the reverse of pnorm(): what value of the distribution corresponds to the x quantile or probability.
-* dnorm(x): what is the value of the pdf function for the distribution at the given x value.  This is function is mostly commonly used to visualize the distribution.
-* rnorm(n): return n random values drawn from the distribution 
+| Function | Question it answers | Example |
+|------------------------|------------------------|------------------------|
+| `pnorm(x)` | What share of the distribution is to the left of (less than) x? | `pnorm(1.96)` is 0.975 |
+| `qnorm(p)` | What value has share p of the distribution to the left of (less than) it? | `qnorm(0.975)` is 1.96 |
+| `dnorm(x)` | How tall is the curve at x? | used for drawing curves |
+| `rnorm(n)` | Give me n random values | used for simulation |
 
-All of the above functions default to a normal distribution with a mean of 0 and a sd (standard deviation) of 1.  These values can be changed however.
-
-Examples:
+The two you'll use for confidence intervals are `pnorm()` and `qnorm()`. They're reverses of each other: `pnorm()` takes a value and gives a share; `qnorm()` takes a share and gives a value.
 
 ```{r}
-pnorm(0)    # .5 because 0 is the median of the distribution
-qnorm(.5)   # 0 because half of the distribution is to the left of 0
-qnorm(.025) # -1.96
-qnorm(.975) # 1.96 
-rnorm(3)
+pnorm(1.96)  # how much probability to the left of 1.96?
+qnorm(0.975)
+pnorm(1.96) - pnorm(-1.96)   # share within 1.96 SDs of the mean
 ```
 
-Draw the normal distribution
+## Where the multiplier comes from
+
+A 95% CI leaves 5% of the distribution outside the interval, 2.5% in each tail (left and right). So the multiplier is the value with 97.5% of the distribution below it: `qnorm(0.975)`. For other confidence levels, the same logic gives a different multiplier:
 
 ```{r}
-plot(dnorm(seq(-3, 3, .1)) ~ seq(-3, 3, .1), type="l")
+qnorm(0.95)    # 90% CI: 5% in each tail
+qnorm(0.975)   # 95% CI: 2.5% in each tail
+qnorm(0.995)   # 99% CI: 0.5% in each tail
 ```
 
-As an example use case, say we have an individual observation that is 1.6 standard deviations above the mean for the variable with a normal distribution.  How extreme is this value?  What proportion of the distribution is to the left of this value?
+In general, for a confidence level of `conf`, the multiplier is `qnorm(1 - (1 - conf) / 2)`. This works because the normal distribution is symmetric.
+
+## z-scores and other values
+
+All four functions default to the standard normal (mean 0, SD 1), but you can set the mean and SD. If systolic blood pressure were normally distributed with mean 122 and SD 17, what share of people would be below 150, and what value would put someone in the top 10%?
 
 ```{r}
-pnorm(1.6)
+pnorm(150, mean = 122, sd = 17)
+qnorm(0.90, mean = 122, sd = 17)
 ```
 
-Similar functions exist for the uniform (`punif()`, `runif()`, etc.), exponential, binomial, and many other distributions.  Use the command `?Distributions` to pull up the documentation page listing distributions.
+The same calculation using a **z-score**, the number of SDs a value is from the mean:
 
+$$
+z = \frac{x - \mu}{\sigma}
+$$
 
-# Random Sampling
-
-We can sample from theoretical distributions with functions like `rnorm()`
+where x is the value, μ is the mean, and σ is the SD. Here, z = (150 − 122)/17:
 
 ```{r}
-rnorm(500) %>%
-  hist(breaks=seq(-4.55, 4.55, by=.1), # to keep histogram bins stable
-       freq=FALSE, # plot density, not count, so we can use dnorm below
-       xlim=c(-4.25, 4.25), ylim=c(0,.6)) # to keep the histogram stable
-lines(dnorm(seq(-3, 3, .1)) ~ seq(-3, 3, .1), type="l")
+z <- (150 - 122) / 17
+z
+pnorm(z)
 ```
 
-We can also sample values from a predefined set of values, either with or without replacing those values:
+The same pattern works for the other distributions in the pre-reading. For example, if each patient has a 10% chance of a complication, the chance that none of 20 patients has one is:
 
 ```{r}
-letters
-sample(letters, 10) %>% sort()
-sample(letters, 10, replace=TRUE) %>% sort()
-
-sample(c("heads", "tails"), 10, replace=TRUE)
+dbinom(0, size = 20, prob = 0.1)   # binomial: exactly 0 out of 20
+pbinom(2, size = 20, prob = 0.1)   # binomial: 2 or fewer
 ```
 
-dplyr also includes a way to sample rows of a data frame (has options for with or without replacement too):
+`dbinom()` works because, unlike continuous distributions, discrete distributions put probability on each individual value.
+
+Run `?Distributions` for the full list.
+
+## The t distribution
+
+For a CI for a mean, the multiplier comes from the t distribution with n − 1 degrees of freedom, using `qt()` instead of `qnorm()`. The pre-reading explains why: we estimate the SE from the sample SD, and in small samples that estimate can be off, so the interval needs to be a little wider to keep 95% coverage.
 
 ```{r}
-healthdata %>%
-  slice_sample(n=20)
+tibble(n = c(5, 10, 20, 30, 50, 100, 1000)) %>%
+  mutate(t_multiplier = qt(0.975, df = n - 1),
+         normal_multiplier = qnorm(0.975))
 ```
 
+With 5 people, the t multiplier is 2.78 instead of 1.96, making the interval about 40% wider. By 30 the difference is small, and by 100 it's negligible.
 
-## Random Seed
+## Normal or t?
 
-Anything "random" in a computer is not actually random.  There are pseudo random number generators that, given a starting value or "seed", will always produce the same sequence of values.  If we don't set a seed, R uses a combination of the current time and the ID for the R process on your computer.  
+| Estimate | Multiplier | Why |
+|------------------------|------------------------|------------------------|
+| Mean (or difference in means) | t, with df based on n | The SE uses the sample SD, which is itself an estimate |
+| Proportion | Normal, or a method designed for proportions (below) | The SE comes from p alone; there's no separate SD to estimate |
+| Many estimates from models later in the course (e.g., odds ratios) | Normal or t, depending on the model; R chooses |  |
 
-To be able to reproduce results, we can set a seed explicitly:
+For means, always using t is fine: with large samples it gives the same answer as the normal, and with small samples it's the right answer. You'll see "z-intervals" for means in some textbooks; they assume the population SD is known, which it never is in practice.
+
+# Confidence intervals for a mean
+
+## Step by step
+
+Mean systolic blood pressure in our sample, with a 95% CI. First the pieces:
 
 ```{r}
-set.seed(48392)
-sample(letters, 10) %>% sort()
+bp <- healthdata$bp_sys1
+bp <- bp[!is.na(bp)]   # drop missing values first, so n counts only real values
+
+n <- length(bp)
+xbar <- mean(bp)
+s <- sd(bp)
+se <- s / sqrt(n)
+t_mult <- qt(0.975, df = n - 1)
+
+n
+xbar
+s
+se
+t_mult
 ```
 
-
-## TRY IT
-
-Take a random sample of 10 values from a uniform distribution from 0 to 1.  (Or look up the help page to see how to sample from a uniform distribution between 0 and 5)
-
-Sample 10 random ages from the healthdata.
+Then the interval:
 
 ```{r}
-
+xbar - t_mult * se
+xbar + t_mult * se
 ```
 
+Each step is one of the ideas from the pre-reading: the estimate (the sample mean), its SE (the sample SD divided by √n), and a multiplier (from the t distribution, for 95%).
 
+> Mean systolic blood pressure was 121.9 mmHg (SD 16.8; 95% CI 120.7 to 123.1) among 728 participants.
 
-# Sample Means
+The SD describes the participants: most are within about 17 mmHg of the mean. The CI describes the estimate of the population mean: with 728 people, it's pinned down to within about 1.2 mmHg.
 
-In rare cases, we might actually have observations from a complete population of interest -- data from every single member of that population class.  But most of the time we have samples.  
+## With a function
 
-When computing various values with that sample, there will be uncertainty and error in it.
-
-Take 100 samples of size 50 from a normal distribution, and compute the mean of each sample.  Plot those means (which should be 0, given the "population" of a standard normal distribution):
+`t.test()` does all of this in one step. It also runs a hypothesis test, which we'll cover next week; for now, we only use the interval.
 
 ```{r}
-means <- map_vec(1:100, \(x) mean(rnorm(50))) 
-means %>% 
-  hist(breaks=seq(-.6, .6, by=.05))
+t.test(bp)
+t.test(bp)$conf.int
 ```
 
-This looks like it's probably normal, but note the range of values on the x-axis -- the range is much smaller than for a standard normal distribution with standard deviation 1.  The standard deviation here is:
+The interval matches the one computed by hand. Change the confidence level with `conf.level`:
 
 ```{r}
-mean(means)
-sd(means)
+t.test(bp, conf.level = 0.99)$conf.int
 ```
 
-This is approximately the standard deviation of the population (which is 1), divided by the square root of the sample size (square root of 50 is about 7.1).  If we increased the number of samples, the numbers will get closer.
+`t.test()` drops missing values on its own, so `t.test(healthdata$bp_sys1)` gives the same answer. Doing it by hand, you have to drop them yourself: otherwise `mean()` returns `NA`, or `length()` counts the missing values in n.
+
+## For groups
+
+For a CI for each group, compute the pieces with `summarize()`. Filter out missing values first so that `n()` counts only the people whose values are used:
 
 ```{r}
-1/sqrt(50)
-```
-
-This variation in the sample means is the **standard error of the mean**.  It is the standard deviation of the population (which is often not actually known), divided by the square root of the sample size.  It's the standard deviation in the distribution of the mean of samples of the same size, if you took many samples of the same size from the same population. 
-
-On average, the mean of any given sample is 0, which is the same as the population.  But the actual sample mean will vary according to a normal distribution with mean = population mean and standard deviation = population standard deviation/square root of the sample size.
-
-## Central Limit Theorem
-
-The sample mean will have a normal distribution (mean = population mean and standard deviation = population standard deviation/square root of the sample size) **regardless of the distribution of the population.**  This is the Central Limit Theorem.
-
-Above, we took samples from a normal distribution.  Let's instead sample from an exponential distribution:
-
-```{r}
-plot(dexp(seq(0,4, .1)) ~ seq(0, 4, .1), type="l")
-```
-
-The above distribution has mean 1 and sd 1.
-
-```{r}
-hist(rexp(500), breaks=seq(0,8,.05))
-```
-
-
-```{r}
-means <- map_vec(1:1000, \(x) mean(rexp(50))) 
-means %>% 
-  hist(breaks=seq(0.025, 2, by=.05))
-mean(means)
-sd(means)
-```
-
-From a uniform distribution (ranging 0 to 1, mean .5, sd 0.288):
-
-```{r}
-means <- map_vec(1:1000, \(x) mean(runif(50))) 
-means %>% 
-  hist(breaks=seq(0.2125, .8, by=.025))
-mean(means)
-sd(means)
-
-(1/sqrt(12))/sqrt(50)
-```
-
-
-## Confidence Intervals
-
-In practice, we don't have many different samples from our population.  We just have one sample.  But we still want to know the population mean.  The sample mean is still our best estimate of the population mean, but we want to know how much confidence we should have in the estimate (since we know there's uncertainty from sampling).
-
-If we don't have the population mean, we also don't have the population standard deviation to compute the standard error on the mean.  We use the standard deviation of the sample instead as the best available information we have.  
-
-```{r}
-set.seed(93487)
-# sample of 100 from a normal population with mean 3 and standard deviation 2
-my_sample <- rnorm(100, mean = 3, sd = 2)
-
-# sample properties
-mean(my_sample)
-sd(my_sample)
-```
-
-The sample mean and sd are close to the true population values, but not exact.
-
-With the information we have, this is our estimate for the distribution of the sample mean:
-
-```{r}
-plot(dnorm(seq(2, 4, .01), mean = mean(my_sample), sd = sd(my_sample)/sqrt(100)) ~ seq(2, 4, .01), 
-     type="l",
-     main = "Distribution of the Sample Mean")
-abline(v=mean(my_sample), col = "red")
-```
-
-For a normal distribution, 95% of the values fall within +/- 1.96 standard deviations from the mean.  We use that to compute a 95% confidence interval around the mean.
-
-```{r}
-# qnorm(.975) is approximately 1.96
-interval <- qnorm(.975) * sd(my_sample)/sqrt(100)
-
-mean(my_sample) - interval
-mean(my_sample) + interval
-
-abline(v=mean(my_sample) - interval, col="green")
-abline(v=mean(my_sample) + interval, col="green")
-```
-
-What does a 95% confidence interval mean?  If we took many, many samples **of the same size** from the population, and computed a 95% confidence interval for the mean of each sample, 95% of those confidence intervals would contain the true population mean.
-
-Why such a convoluted framing?  Can't we say:  There's a 95% chance the interval contains the population mean?  No: the population mean is fixed (no chance or probability).  The interval either does or does not contain the population mean (but we can't know this).  But we do essentially act like this is what is means. 
-
-```{r}
-sample_stats <- data.frame(sample_mean = NULL, sample_sd = NULL)
-for (i in 1:1000) { # 1000 times
-  # take a sample of size 100 from a population with normal distribution, mean 1, sd 2
-  the_sample <- rnorm(100, mean = 1, sd = 2)
-  # compute the mean and sd of the sample, and store those values
-  sample_stats[i,"sample_mean"] <- mean(the_sample)
-  sample_stats[i, "sample_sd"] <- sd(the_sample)
-}
-# for each sample, also compute:
-# standard error for the mean
-sample_stats$sem <- sample_stats$sample_sd/10 # 10 = sqrt(100)
-# lower bound of a CI
-sample_stats$lower_ci <- sample_stats$sample_mean - qnorm(.975)*sample_stats$sem
-# upper bound of a CI
-sample_stats$upper_ci <- sample_stats$sample_mean + qnorm(.975)*sample_stats$sem
-# add a column indicating which sample it is (for plotting)
-sample_stats$id <- 1:1000
-# mark whether the computed CI for the sample comtains the true population mean (which was 1)
-sample_stats$contains_pop_mean <- sample_stats$lower_ci < 1 & sample_stats$upper_ci > 1
-sample_stats
-```
-
-How many CIs do not contain the population mean? (we expect 50 -- 50/1000 is 0.05)
-
-```{r}
-sum(!sample_stats$contains_pop_mean)
-```
-
-Let's visualize:
-
-```{r}
-ggplot(sample_stats, aes(y=id, x=lower_ci, xend=upper_ci, color=contains_pop_mean)) +
-  geom_segment() +
-  geom_vline(xintercept = 1)
-```
-
-Arrange the samples by their means:
-
-```{r}
-sample_stats %>%
-  arrange(sample_mean) %>%
-  mutate(id = 1:1000) %>%
-  ggplot(aes(y=id, x=lower_ci, xend=upper_ci, color=contains_pop_mean)) +
-  geom_segment() +
-  geom_vline(xintercept = 1)
-```
-
-About 5% of the time, even if we have a perfectly valid random sample from our population, and even if we have a big sample, we'll just randomly get a sample with fairly extreme values, and a 95% CI on the mean will not contain the true population value.
-
-This is why it's important to repeat studies to verify results.
-
-## TRY IT
-
-Compute the mean and a 95% CI on the mean for this sample of heights from the health data participants.
-
-```{r}
-set.seed(4832)
-sample_heights <- sample(healthdata$height, 50)
-
-```
-
-
-
-## Using the t distribution
-
-When we computed the confidence interval, we used the sample standard deviation as an estimate of the population standard deviation.  But especially when we have a small sample size, there's a lot of uncertainty in the sample standard deviation.  So instead of using a normal distribution to compute the confidence interval, we use a t-distribution, which is like a normal, but has more probability in the tails to account for an increased likelihood of extreme values.  The shape of the t-distribution changes with a parameter called degrees of freedom.  
-
-The degrees of freedom parameter corresponds to the sample size - 1.  When the degrees of freedom get above about 30, the t and normal distributions are very similar.
-
-```{r}
-plot(dnorm(seq(-4, 4, .05)) ~ seq(-4, 4, .05), type="l")  # normal
-lines(dt(seq(-4, 4, .05), df=2) ~ seq(-4, 4, .05), col="red") # t
-```
-
-```{r}
-plot(dnorm(seq(-4, 4, .05)) ~ seq(-4, 4, .05), type="l")  # normal
-lines(dt(seq(-4, 4, .05), df=20) ~ seq(-4, 4, .05), col="red") # t
-```
-
-
-```{r}
-plot(dnorm(seq(-4, 4, .05)) ~ seq(-4, 4, .05), type="l")  # normal
-lines(dt(seq(-4, 4, .05), df=30) ~ seq(-4, 4, .05), col="red") # t
-```
-
-It's always OK to use the t-distribution, even if the sample size is larger (it just becomes the normal).
-
-Instead of using 1.96 in calculation for a 95% confidence interval, instead we'd use:
-
-```{r}
-my_small_sample <- rnorm(10)
-
-qt(.975, df=9)
-qnorm(.975)
-
-# with t, interval is larger (more uncertainty)
-mean(my_small_sample) - qt(.975, df=9)*sd(my_small_sample)/sqrt(10)
-mean(my_small_sample) + qt(.975, df=9)*sd(my_small_sample)/sqrt(10)
-
-# than with normal
-mean(my_small_sample) - qnorm(.975)*sd(my_small_sample)/sqrt(10)
-mean(my_small_sample) + qnorm(.975)*sd(my_small_sample)/sqrt(10)
-```
-
-## Confidence Interval Shortcut
-
-In R, there isn't a simple function to just compute the confidence interval on the mean.  But, if we run a t-test (more on this next week), it does compute the mean and a confidence interval for us:
-
-```{r}
-t.test(my_small_sample)
-```
-
-This is testing whether the mean is statistically significantly different from 0.  
-
-We can extract this info from the test result:
-
-```{r}
-t.test(my_small_sample)$conf.int
-t.test(my_small_sample)$conf.int[1]
-t.test(my_small_sample)$conf.int[2]
-t.test(my_small_sample)$estimate  # this is the mean
-```
-
-
-## TRY IT
-
-Use the t.test() function to compute a confidence interval on the mean weight for male participants in the healthdata.
-
-```{r}
-
-```
-
-
-
-# Standardization, Z-scores, Quantiles
-
-While many actual distributions of values are approximately normal, they rarely have mean 0 and standard deviation of 1.  So if you have a patient with a value of 10 in a sample with a mean of 6, it's hard to know how extreme of a value that is.  
-
-To make the values easier to compare and understand, we sometimes standardize them and turn them into Z-scores so they follow a standard normal distribution (mean 0, sd 1) -- because we know in a standard normal distribution, about 1/3 of values fall outside of one standard deviation, and about 5% of observations fall outside 2 standard deviations (1.96) from the mean.  A Z-score tells us how many standard deviations a value is away from the mean. It makes it easier to understand how extreme a value is for a given distribution, and to compare values across distributions.  
-
-```{r}
-sample_bp <- rnorm(25, mean=125, sd=10)
-
-sample_bp
-mean(sample_bp)
-sd(sample_bp)
-hist(sample_bp, breaks=seq(80, 180, 5))
-```
-
-Does the patient with the highest BP really have that extreme of a value?
-
-```{r}
-max(sample_bp)
-(max(sample_bp) - mean(sample_bp))/sd(sample_bp)  # z score - number of SDs away from the mean
-```
-
-
-## Quantiles/Percentiles 
-
-Another useful way to make sense of how extreme a value is in a sample is to look at the percentile or quantile -- what percentage or proportion of observations are less than the given value.  This is often most useful in larger samples.
-
-What percentile is a participant with height 180 cm?
-
-```{r}
-sum(healthdata$height <= 180, na.rm=TRUE)/sum(!is.na(healthdata$height))
-```
-
-87.5% of people in the data have a height less than or equal to 180 cm.
-
-We can also ask the reverse question -- what value are 90% (or some other value) of observations less than?
-
-```{r}
-quantile(healthdata$height, 
-         probs = c(.1, .25, .5, .75, .875, .9),  # multiple percentages
-         na.rm = TRUE)
-```
-
-The quantile function has a few different options on how to compute it, and some interpolate between discrete values when needed.
-
-
-## TRY IT
-
-Using healthdata, what percentile would someone with a cholesterol measure of 6 be?
-
-How high would someone's cholesterol need to be for them to be in the top 5% of values?
-
-```{r}
-
-```
-
-## Interquartile Range
-
-Quartiles (note the "r" in there) refer specifically to the 25% (Q1), 50% (median), 75% (Q3) percentiles.  These are the lines that form the top, middle, and bottom of the box in a boxplot:
-
-```{r}
-boxplot(healthdata$height)
-```
-
-Interquartile range (IQR) is Q3 - Q1.  
-
-```{r}
-IQR(healthdata$height)
-```
-
-Or compute it yourself:
-
-```{r}
-quantile(healthdata$height, .75) - quantile(healthdata$height, .25)
-```
-
-
-
-# Categorical Variables: Frequencies and Proportions
-
-When working with categorical variables, we can't just compute means in the same way.  We are often interested in the proportion of observations that meet different conditions.  
-
-We're worked with tables before.  To review:
-
-## Single Variable
-
-Option 1: Example without any external packages
-
-```{r}
-table(healthdata$gender, useNA = "ifany")
-prop.table(table(healthdata$gender, useNA = "ifany"))
-table(healthdata$gender, useNA = "ifany") / length(healthdata$gender)
-```
-
-Option 2: Example using dplyr functions
-
-```{r}
-healthdata %>%
-  count(gender) %>%
-  mutate(prop = n / sum(n))
-```
-
-Option 3: Other packages; there are a number of useful packages that produce tables with summary statistics. One function that is particularly useful for categorical data is `tabyl()` from the janitor package:
-
-```{r}
-# install.packages("janitor")  # if needed
-library(janitor)
-
-tabyl(healthdata, gender)
-```
-
-## Multiple Variables
-
-We can make frequency tables with multiple variables:
-
-```{r}
-table(healthdata$gender, healthdata$education, useNA = "ifany")
-```
-
-If we want to then compute proportions, we have to decide which proportions we're computing.  In particular, what is the denominator?  Are we computing row proportions?  Column proportions?  Overall proportions?
-
-With the table above, let's compute proportions across education categories within each gender, meaning we want row proportions (proportions in each row total to 1).  We want to group our analysis by gender.
-
-Option 1: Example without any external packages
-
-```{r}
-prop.table(table(healthdata$gender, 
-                 healthdata$education, 
-                 useNA = "ifany"),
-           margin = 1)  # margin: 1 = rows, 2 = columns
-```
-
-Option 2: Example using dplyr functions
-
-Proportions within each gender total to 1.
-
-```{r}
-count(healthdata, gender, education) %>%
+weight_by_gender <- healthdata %>%
+  filter(!is.na(weight)) %>%
   group_by(gender) %>%
-  mutate(prop = n / sum(n))
+  summarize(n = n(),
+            mean = mean(weight),
+            sd = sd(weight),
+            se = sd / sqrt(n),
+            lower = mean - qt(0.975, df = n - 1) * se,
+            upper = mean + qt(0.975, df = n - 1) * se)
+
+weight_by_gender
 ```
 
-We could pivot this result into a different shape table if we wanted.
-
-Option 3: `tabyl()` from janitor
+This table has the right shape for a results table or a plot:
 
 ```{r}
-# counts
-tabyl(healthdata, gender, education)
-
-# row proportions
-tabyl(healthdata, gender, education) %>%
-  adorn_percentages(denominator = "row")
-
-# format as %
-tabyl(healthdata, gender, education) %>%
-  adorn_percentages(denominator = "row") %>%
-  adorn_pct_formatting(digits = 0)
-
-# add back in the counts
-tabyl(healthdata, gender, education) %>%
-  adorn_percentages(denominator = "row") %>%
-  adorn_pct_formatting(digits = 0) %>%
-  adorn_ns() 
+#| fig-height: 2
+ggplot(weight_by_gender, aes(x = mean, xmin = lower, xmax = upper, y = gender)) +
+  geom_pointrange() +
+  labs(x = "Mean weight (kg), with 95% CI", y = NULL)
 ```
 
-## TRY IT
+## A CI is not a range for individual patients
 
-Examine education and work_status.  Does the proportion of people out of work vary across education levels?  Hint: proportions for each education level should total 1.
+Here are all 728 blood pressures, with the 95% CI for the mean in red:
+
+```{r}
+#| fig-height: 2.5
+ggplot(tibble(bp = bp), aes(x = bp, y = "")) +
+  geom_jitter(width = 0, height = 0.2, alpha = 0.3) +
+  annotate("errorbar", xmin = xbar - t_mult * se, xmax = xbar + t_mult * se,
+           y = 1.45, width = 0.1, color = "red", linewidth = 1) +
+  labs(x = "Systolic blood pressure (mmHg)", y = NULL)
+```
+
+The interval is about 2.5 mmHg wide; the data span more than 100. With a bigger sample, the CI would get even narrower, and the data would stay just as spread out.
+
+# Exercise 1: CIs for means
+
+Part A: For the "Poor" health group only, compute the mean cholesterol and its 95% CI step by step (n, mean, SD, SE, multiplier, lower, upper). Check your answer with `t.test()`. How different would the interval be if you used 1.96 instead of the t multiplier?
+
+Part B: Make a table with the n, mean, SD, and 95% CI for cholesterol for each `health_level` group. Then plot the means and CIs with `geom_pointrange()`, with the groups in order.
+
+Part C (no code): Why is the "Poor" group's interval so much wider than the others? What would happen to its width if the group had four times as many people? Which numbers from your table would you report in a Table 1, and which in a sentence in the results?
 
 ```{r}
 
 ```
 
+# When do the assumptions matter?
 
-## Confidence Intervals for Proportions
+Every method comes with assumptions. The useful question isn't whether your data meet them perfectly (they never do), but whether the violations are big enough to make the results misleading.
 
-If we're working with proportions, we can't compute a confidence interval on the proportion the same as we would for a mean because proportions are bounded between 0 and 1 (so the confidence interval needs to not extend beyond this range either).
+A CI for a mean (computed with the t distribution) assumes:
 
-There are a few different methods for computing such a confidence interval.  The first you might come across is called the Wald interval and is the proportion (p) +/- 1.96 (for a 95% interval) * sqrt(p*(1-p)/n)
+1.  **The observations are independent.** Each value gives separate information. This is violated when the same person contributes several rows (repeated visits, both eyes, multiple lesions) or when patients are grouped in ways that make them similar (patients within clinics, children within families).
+2.  **The sample represents the population.** Not a mathematical assumption so much as the reason the CI means anything.
+3.  **The sampling distribution of the mean is close to normal.** This is true if the data are close to normal, or if the sample is large enough for the central limit theorem to take over.
 
-If we wanted to know the proportion of penguins with offspring, and wanted to compute a confidence interval on that:
+These are listed in order of how much they matter in practice, which is the reverse of how much attention they usually get.
+
+**Independence** is the one that causes real problems, and no amount of data fixes it. If 100 patients each contribute 5 visits, you don't have 500 independent observations; treating them as 500 makes the SE too small and the CI too narrow, often by a lot. Check the unit of observation before computing anything: one row per person, or more? If more, either summarize to one value per person first or use methods for clustered data (mixed models, which are beyond this course).
+
+**Representativeness** can't be checked with statistics at all. A CI accounts for the luck of the draw, not for who was left out of the sample, missing data, or measurement problems.
+
+**Normality** gets the most attention and usually matters least.
+
+## How robust are CIs for means? {#how-robust-are-cis-for-means}
+
+A CI for a mean works well for data that are far from normal, as long as the sample isn't small and the data aren't extremely skewed. To show how well, we can simulate: take many samples from a population where we know the true mean, compute a 95% CI from each, and count how often the interval contains the true mean. Four populations, from normal to very skewed:
 
 ```{r}
-p <- sum(penguins$has_offspring)/sum(!is.na(penguins$has_offspring))
+#| code-fold: true
+#| code-summary: "Show the simulation code"
+set.seed(77)
+
+populations <- list(
+  "Normal" = \(n) rnorm(n, mean = 120, sd = 15),
+  "Blood pressure (NHANES)" = \(n) sample(bp, n, replace = TRUE),
+  "Length of stay (strong skew)" = \(n) rlnorm(n, meanlog = log(3), sdlog = 0.7),
+  "Costs (extreme skew)" = \(n) rlnorm(n, meanlog = log(3), sdlog = 1.5)
+)
+true_means <- c("Normal" = 120,
+                "Blood pressure (NHANES)" = mean(bp),
+                "Length of stay (strong skew)" = exp(log(3) + 0.7^2 / 2),
+                "Costs (extreme skew)" = exp(log(3) + 1.5^2 / 2))
+
+# For one population and sample size, draw `reps` samples, compute a 95% CI (using t)
+# for each, and return the share of intervals that contain the true mean
+t_coverage <- function(pop, n, reps = 5000) {
+  hits <- replicate(reps, {
+    x <- populations[[pop]](n)
+    ci <- mean(x) + c(-1, 1) * qt(0.975, df = n - 1) * sd(x) / sqrt(n)
+    ci[1] <= true_means[[pop]] & true_means[[pop]] <= ci[2]
+  })
+  mean(hits)
+}
+
+pop_shapes <- map_dfr(names(populations), \(p) tibble(population = p, value = populations[[p]](5000)))
+
+coverage <- expand_grid(population = names(populations), n = c(10, 30, 100)) %>%
+  mutate(coverage = map2_dbl(population, n, t_coverage))
+```
+
+```{r}
+#| fig-height: 4
+#| code-fold: true
+#| code-summary: "Show the plot code"
+pop_shapes %>%
+  mutate(population = fct_inorder(population)) %>%
+  group_by(population) %>%
+  filter(value <= quantile(value, 0.99)) %>%   # trim the longest tails so the shapes are visible
+  ggplot(aes(x = value)) +
+  geom_histogram(bins = 40) +
+  facet_wrap(~population, scales = "free") +
+  labs(x = NULL, y = NULL, title = "The four populations")
+```
+
+Here are the results of the simulation. Each cell is the share of 95% CIs that contained the true population mean, for one population (rows) and sample size (columns). A perfect method would give 95.0% everywhere.
+
+```{r}
+coverage %>%
+  mutate(coverage = scales::percent(coverage, accuracy = 0.1)) %>%
+  pivot_wider(names_from = n, values_from = coverage, names_prefix = "n = ") %>%
+  rename(Population = population)
+```
+
+A 95% interval should contain the true mean 95% of the time. For normal data it does at every sample size, and for the NHANES blood pressures (mildly skewed, with some outliers) it's close enough at every sample size that the difference doesn't matter. For strongly skewed data like length of stay, coverage is around 90% with 10 people and gets close to 95% by 100. For extremely skewed data like costs, it's poor even with 100 people.
+
+When a CI for a mean fails with skewed data, it fails in a particular way: the intervals are too short on the side of the long tail, so the misses are almost all intervals that fall below the true mean. A small sample from a right-skewed population usually doesn't include many of the rare large values, so its mean and SD both come out too small.
+
+Rough guidelines for a CI for a mean:
+
+| Sample size | A CI for the mean is reasonable if... |
+|------------------------------------|------------------------------------|
+| Under about 15 | the data are roughly symmetric, with no outliers |
+| About 15 to 40 | the data aren't strongly skewed and have no extreme outliers |
+| Over about 40 | almost always, except for extremely skewed data (costs, some biomarkers, counts with a few very large values) |
+
+These are guidelines, not cutoffs. Comparing two group means (next week) works the same way, and is somewhat more forgiving if the groups are similar in size and shape.
+
+Why not run a test of normality to decide? Because the test is most likely to flag problems when they don't matter and to miss them when they do. And if the data are strongly skewed and the sample isn't large, there are better options than the usual CI for a mean, such as reporting the median or working on the log scale. Both are covered in the [appendix](#appendix-checking-normality-and-alternatives-for-skewed-data).
+
+# Confidence intervals for a proportion
+
+A proportion is the mean of a yes/no variable, so the same reasoning applies: estimate ± multiplier × SE. The SE of a proportion *p* comes from the binomial distribution:
+
+$$
+SE = \sqrt{\frac{p(1-p)}{n}}
+$$
+
+There's no separate SD to estimate (the spread of a yes/no variable is determined by p), so the multiplier comes from the normal distribution, not t.
+
+## Step by step
+
+The proportion of participants with sleep trouble:
+
+```{r}
+count(healthdata, sleep_trouble)
+
+x <- sum(healthdata$sleep_trouble == "Yes")
+n <- sum(!is.na(healthdata$sleep_trouble))   # denominator: people with an answer
+p <- x / n
+se_p <- sqrt(p * (1 - p) / n)
+z_mult <- qnorm(0.975)
+
 p
-se <- sqrt(p*(1-p)/sum(!is.na(penguins$has_offspring)))
-p + 1.96 * se
-p - 1.96 * se
+se_p
+p - z_mult * se_p
+p + z_mult * se_p
 ```
 
-BUT, this doesn't actually work well in many situations, especially for proportions near 0 or 1.  And it can result in confidence intervals that extend beyond the 0 to 1 range.
+This is called the **Wald** interval. It's the version in most textbooks, and it's what most people (and AI tools) write by default. With 800 people and a proportion of about 24%, it works fine. In many clinical situations, it doesn't.
 
-Two alternatives are Clopper-Pearson (ensures coverage is *at least* at the computed level -- 95% -- but could be more, so intervals tend to be wider, or more conservative) and Wilson (a variation on Wald, but ensures the CI remains in 0 to 1):
+## With functions: Wilson and Clopper-Pearson
+
+Two better methods are the **Wilson** interval (`prop.test()`) and the **Clopper-Pearson** ("exact") interval (`binom.test()`). The formulas are more complicated, so we use functions:
 
 ```{r}
-#install.packages("DescTools")
-library(DescTools)
+# Wilson: from prop.test(), with the continuity correction turned off
+prop.test(x, n, correct = FALSE)$conf.int
 
-BinomCI(x = sum(penguins$has_offspring),
-        n = sum(!is.na(penguins$has_offspring)),
-        method="clopper-pearson")
-
-BinomCI(x = sum(penguins$has_offspring),
-        n = sum(!is.na(penguins$has_offspring)),
-        method="wilson")
+# Clopper-Pearson: from binom.test()
+binom.test(x, n)$conf.int
 ```
 
-"Binom" because distributions of successes and failures follow a binomial distribution.  
+(Like `t.test()`, these functions also run a hypothesis test. We're only using the interval for now.)
 
-There are other methods and variations as well.  
+With 188 of 800, all three methods give nearly the same answer: about 20.7% to 26.6%. The differences show up when the sample is small or the outcome is rare.
 
+## Small samples and rare outcomes
 
-# Practice
+Suppose 2 of 25 patients have a complication. The Wald interval:
 
-Practice computing various statistical summary measures using the healthdata.  
+```{r}
+p_small <- 2 / 25
+p_small
+se_small <- sqrt(p_small * (1 - p_small) / 25)
+p_small - qnorm(0.975) * se_small
+p_small + qnorm(0.975) * se_small
+```
 
-## Exercise 1
+The lower bound is below 0%, which isn't possible. Wilson and Clopper-Pearson stay between 0% and 100%:
 
-Compute the median and average bp_sys1 value per age_decade.
+```{r}
+prop.test(2, 25, correct = FALSE)$conf.int
+binom.test(2, 25)$conf.int
+```
+
+The impossible lower bound is the visible problem. The bigger problem is that the Wald interval misses the true value much more often than 5% of the time when the proportion is near 0% or 100%. Here's how often each method's 95% interval contains the true proportion in simulated studies of an outcome with a true rate of 10%:
+
+```{r}
+#| code-fold: true
+#| code-summary: "Show the simulation code"
+# For `reps` simulated studies of size n with true proportion p_true,
+# compute three kinds of 95% CI and check whether each contains p_true.
+prop_ci_coverage <- function(n, p_true, reps = 2000) {
+  tibble(x = rbinom(reps, size = n, prob = p_true)) %>%
+    mutate(
+      p_hat = x / n,
+      wald_lower = p_hat - 1.96 * sqrt(p_hat * (1 - p_hat) / n),
+      wald_upper = p_hat + 1.96 * sqrt(p_hat * (1 - p_hat) / n),
+      wilson = map(x, \(k) suppressWarnings(prop.test(k, n, correct = FALSE)$conf.int)),
+      clopper_pearson = map(x, \(k) binom.test(k, n)$conf.int)
+    ) %>%
+    summarize(
+      n = n,
+      Wald = mean(wald_lower <= p_true & p_true <= wald_upper),
+      Wilson = mean(map_lgl(wilson, \(ci) ci[1] <= p_true & p_true <= ci[2])),
+      `Clopper-Pearson` = mean(map_lgl(clopper_pearson, \(ci) ci[1] <= p_true & p_true <= ci[2]))
+    )
+}
+
+set.seed(10)
+prop_coverage <- map_dfr(c(20, 50, 100, 200), \(n) prop_ci_coverage(n, 0.1))
+```
+
+```{r}
+#| code-fold: true
+#| code-summary: "Show the plot code"
+prop_coverage %>%
+  pivot_longer(-n, names_to = "method", values_to = "coverage") %>%
+  ggplot(aes(x = n, y = coverage, color = method)) +
+  geom_hline(yintercept = 0.95, linetype = "dashed") +
+  geom_line() +
+  geom_point() +
+  scale_y_continuous(labels = scales::percent) +
+  scale_x_continuous(breaks = c(20, 50, 100, 200)) +
+  labs(x = "Sample size", y = "Share of 95% CIs containing the true value",
+       color = "Method", title = "True proportion = 10%") +
+  theme(panel.grid.major.y = element_line(color = "grey90"))
+```
+
+The Wald interval falls short of 95% at every sample size here, and badly at small n: with 20 or 50 patients, about one in eight Wald intervals misses. Wilson stays close to 95% (it bounces a little above and below, because counts are whole numbers). Clopper-Pearson is at or above 95%, so its intervals are a little wider than they need to be. That's why it's called conservative, and why it's often required when the cost of understating uncertainty is high (e.g., regulatory submissions).
+
+## Zero events
+
+A common clinical situation: no adverse events among 40 patients. The estimate is 0%, but nobody would conclude the true rate is 0. The Wald interval is useless here, because the SE is 0:
+
+```{r}
+sqrt(0 * (1 - 0) / 40)
+```
+
+Clopper-Pearson gives a sensible interval:
+
+```{r}
+binom.test(0, 40)$conf.int
+```
+
+The data are compatible with a true adverse event rate as high as 8.8%. A quick approximation for the upper bound when there are zero events is the **rule of three**: 3/n, here 3/40 = 7.5%. (It's a little lower than Clopper-Pearson's because it's a one-sided 95% bound.) It's handy for reading papers: "no serious adverse events in 60 patients" still leaves room for a rate of up to about 5%. The same applies, flipped, when all patients have the outcome.
+
+## Which method when?
+
+| Situation | Example | Method |
+|------------------------|------------------------|------------------------|
+| Large sample, proportion not close to 0% or 100% (at least 10 or so with and without the outcome) | 188 of 800 | Any. Wilson is a good default; Wald is acceptable. |
+| Small sample, or the proportion is close to 0% or 100% | 2 of 25 | Wilson or Clopper-Pearson. Not Wald. |
+| Zero events (or all events) | 0 of 40 | Clopper-Pearson; rule of three as a quick check |
+| Need to guarantee at least 95% coverage | safety data, regulatory reporting | Clopper-Pearson |
+
+For this course, use Wilson or Clopper-Pearson, and say which one you used in your methods.
+
+## For groups
+
+Computing a Wilson or Clopper-Pearson interval for each group needs one extra step. `prop.test()` and `binom.test()` work on one count at a time, so after computing the counts with `summarize()`, use `rowwise()` to run the function separately for each row:
+
+```{r}
+healthdata %>%
+  group_by(gender) %>%
+  summarize(x = sum(sleep_trouble == "Yes"),
+            n = n()) %>%
+  rowwise() %>%
+  mutate(p = x / n,
+         lower = prop.test(x, n, correct = FALSE)$conf.int[1],
+         upper = prop.test(x, n, correct = FALSE)$conf.int[2]) %>%
+  ungroup()
+```
+
+`[1]` and `[2]` pick out the lower and upper bounds from the CI. `ungroup()` at the end turns off the row-by-row behavior so later steps work normally.
+
+## Assumptions for proportions
+
+The same two assumptions that matter most for means matter here: the observations are independent, and the sample represents the population.
+
+Independence is the one to watch. A proportion of *people* with an outcome is fine. A proportion of *events* where some people contribute many (the share of clinic visits with a medication error, when some patients visit 20 times) isn't: the effective sample size is closer to the number of people than the number of visits, and the CI will be too narrow.
+
+The Wald interval also relies on the sampling distribution being close to normal, which is why it fails for small samples and rare outcomes (look back at the binary CLT figure in the pre-reading). Wilson and Clopper-Pearson are built to handle the lopsided sampling distribution, which is why they work in those cases.
+
+## Not a proportion: rates
+
+Sometimes the outcome is a count of events over time, not a count of people: infections per 1,000 catheter-days, falls per 1,000 patient-days, ED visits per person-year. A person can have more than one event, and people are followed for different lengths of time. That's a **rate**, and the Poisson distribution from the pre-reading is the usual model. `poisson.test()` gives an exact CI for the rate, given the count and the total time:
+
+```{r}
+# 12 central line infections over 3,400 catheter-days
+poisson.test(12, T = 3400)$conf.int * 1000   # per 1,000 catheter-days
+```
+
+The Poisson model assumes events happen independently at a constant rate. In practice, some patients have many more events than others, which makes real counts more variable than the Poisson predicts and this CI too narrow. That's worth knowing when you read rate-based results; modeling it properly is beyond this course.
+
+## Reporting
+
+Report a proportion with its numerator and denominator, the CI in the same units, and the method:
+
+```{r}
+ci <- prop.test(x, n, correct = FALSE)$conf.int
+scales::percent(c(p, ci), accuracy = 0.1)
+```
+
+> 188 of 800 participants (23.5%; 95% CI 20.7% to 26.6%, Wilson) reported trouble sleeping.
+
+# Exercise 2: Proportions and reporting
+
+Part A: Compute the proportion of people with sleep trouble, with a 95% CI, separately for people who are and aren't physically active. Compute the Wald interval step by step and the Wilson interval with `prop.test()`. How different are they? Then try it by `age_decade` instead.
+
+Part B: Write one sentence reporting the result for the physically active group the way it would appear in a paper.
+
+Part C: A pilot study of a new procedure has 1 complication in 15 patients. Compute the Wald, Wilson, and Clopper-Pearson intervals. Which would you report, and why?
 
 ```{r}
 
 ```
 
+# Choosing a method: summary
 
-## Exercise 2
+| Estimate | Method in R | Key assumptions | When to worry | What to do instead |
+|---------------|---------------|---------------|---------------|---------------|
+| Mean | `t.test(x)$conf.int`, or mean ± `qt(0.975, n - 1)` \* SE | Independent observations; mean's sampling distribution close to normal | Repeated measures or clustering; small samples with strong skew or outliers; extreme skew at any n | One row per person; median, or log scale (geometric mean), see the appendix; talk to a statistician |
+| Proportion, large n | `prop.test(x, n, correct = FALSE)$conf.int` (Wilson) | Independent observations | Several rows per person | Count people, not events |
+| Proportion, small n or near 0%/100% | Wilson, or `binom.test(x, n)$conf.int` (Clopper-Pearson) | Independent observations | Using Wald | Wilson or Clopper-Pearson |
+| Zero events | `binom.test(0, n)$conf.int` | Independent observations | Reporting 0% with no interval | Clopper-Pearson; rule of three |
+| Rate (events per time) | `poisson.test(x, T)$conf.int` | Events independent, constant rate | Some people have many events | Recognize the CI is optimistic; more advanced models |
 
-Compute the min and max pulse for each gender.
+Across all of these, the order of concern is the same: first whether the observations are independent and the sample represents the population; then whether the method fits the type of data; and only then whether the data are "normal enough," which is usually answered by looking at a plot and considering the sample size, not by running a test.
 
-```{r}
+# Reading and reporting confidence intervals
 
-```
+Back to the sentence from the start of class:
 
+> Mean systolic blood pressure at baseline was 128 mmHg (95% CI 124 to 132) among 60 participants.
+
+- "95% of the participants had a blood pressure between 124 and 132": no. The CI is for the mean, not individuals.
+- "There's a 95% probability the true mean is between 124 and 132": close, and often how people talk, but strictly the 95% describes how often the method captures the true value.
+- "The data are compatible with a population mean anywhere from about 124 to 132": a reasonable reading.
+- With 60 participants and a roughly symmetric variable like blood pressure, the usual CI for a mean (using t) is a reasonable method.
+
+Some things to keep in mind when you read or report a CI:
+
+- **SD, SE, and CI are different things.** Check which one a "±" or error bar shows. Error bars showing the SE are much shorter than ones showing the SD, which can make differences look more convincing than they are.
+- **A CI only accounts for sampling error.** A precise estimate from a biased sample is still biased.
+- **Width depends on n and variability.** A wide interval is information: the data can't pin down the value precisely.
+- **Coming up next week:** a CI and a hypothesis test are two views of the same sampling distribution.
+
+When AI writes code or text involving CIs, check:
+
+- the method: Wald or something better for proportions, t or normal for means;
+- one number against a calculation you do yourself;
+- that error bars and "±" are labeled as SD, SE, or CI, and that the label matches what was computed;
+- whether it ran a normality test and made a decision based on it;
+- the interpretation: AI-written interpretations, especially when using older or smaller models, can be subtly wrong ("95% probability that the true value..."). Write interpretations in your own words.
+
+# More practice
 
 ## Exercise 3
 
-Compute the proportion of people with sleep trouble by gender.  
+Compute the mean number of hours people sleep (`sleep_hours`), with a 95% CI, by whether they report sleep trouble. Do it once step by step with `summarize()` and once with `t.test()` for one group, and check they match.
 
 ```{r}
 
 ```
-
 
 ## Exercise 4
 
-Compute the proportion of people who are physically active by whether they have sleep trouble.
+For female participants only, compute the mean weight and a 95% CI for each age decade. Which group has the widest interval, and why?
 
 ```{r}
 
 ```
-
 
 ## Exercise 5
 
-Compute the mean, and a 95% CI on the mean, of the number of hours people sleep by whether they have sleep trouble.
+Compute the proportion of participants who are physically active, with a 95% Clopper-Pearson CI, for each survey year.
 
 ```{r}
 
 ```
-
 
 ## Exercise 6
 
-Looking at just female participants, compute the mean and median weight by age decade.
+A paper reports "no cases of the side effect among 120 treated patients." Compute a 95% CI for the rate of the side effect, and compare it with the rule of three. How would you describe this result to a patient?
 
 ```{r}
 
 ```
-
 
 ## Exercise 7
 
-Compute the proportion of people in each work_status category by education level.
+Using `pnorm()` and `qnorm()`: if cholesterol were normally distributed with the mean and SD of `cholesterol` in `healthdata`, what share of people would have cholesterol above 6.2 mmol/L? What cholesterol value would put someone in the top 5%? Compare with the actual share and the actual 95th percentile (`quantile()`) in the data. Why might they differ?
 
 ```{r}
 
 ```
-
 
 ## Exercise 8
 
-For married men, what weight would put someone in the upper 20% of values?
+Look at the distribution of `income_poverty_ratio`. Is it close to normal? Compute a 95% CI for its mean. Based on the sample size and the shape of the data, do you trust the interval? (See [How robust are CIs for means?](#how-robust-are-cis-for-means).) Would the mean be a good way to summarize this variable for a paper?
 
 ```{r}
 
 ```
 
+# Appendix: checking normality and alternatives for skewed data {#appendix-checking-normality-and-alternatives-for-skewed-data}
 
-## Exercise 9
+## Don't test for normality
 
-Write an expression to simulate a random roll of a 6-sided die.
-
-```{r}
-
-```
-
-
-## Exercise 10
-
-Compute the proportion of participants with sleep trouble, as well as a 95% confidence interval on the proportion.
+You may see (or be tempted to run) a test of whether the data are normal, such as the Shapiro-Wilk test, before choosing a method. Don't. Here's the test on our 728 blood pressures:
 
 ```{r}
-
+shapiro.test(bp)
 ```
 
+The p-value is tiny: the test says these data aren't normal. That's true (no real data are exactly normal), and it's irrelevant: the robustness simulation in [How robust are CIs for means?](#how-robust-are-cis-for-means) showed that the CI for the mean works fine for this variable. With large samples, normality tests flag departures far too small to matter.
 
+With small samples, the problem is the reverse. That's when normality matters most, and it's when the tests have little ability to detect even serious skew. In samples of 10 from the length-of-stay population in that simulation, the Shapiro-Wilk test detects non-normality only about 40% of the time.
+
+So the test is most likely to raise an alarm when it doesn't matter and to stay quiet when it does. Instead:
+
+- **Look at the data.** A histogram or box plot shows skew and outliers better than a p-value.
+- **Consider the sample size.** Use the guidelines in [How robust are CIs for means?](#how-robust-are-cis-for-means).
+- **Think about the variable.** Costs, lengths of stay, and many lab values are known to be right-skewed; you don't need a test to tell you.
+- **Ask whether the mean is what you want.** This is often the real question.
+
+## What to do instead
+
+If the data are strongly skewed and the sample isn't large, there are a few options, depending on what you need to report.
+
+**Report the median, not the mean.** For describing skewed data, the median and IQR are often the better summary anyway (week 2 and week 6). A CI for a median takes a different method (bootstrapping is the usual one) that is beyond this course.
+
+**Analyze on the log scale.** If the data are right-skewed and all greater than zero, the logged values are often close to symmetric. Compute the CI on the log scale and convert back with `exp()`. The result is a CI for the **geometric mean**, which for skewed data is close to the median. Here's a made-up sample of 40 lengths of stay:
+
+```{r}
+#| fig-height: 2.5
+set.seed(15)
+los <- ceiling(rlnorm(40, meanlog = log(3), sdlog = 1))
+
+ggplot(tibble(days = los), aes(x = days)) +
+  geom_histogram(binwidth = 1, boundary = 0.5) +
+  labs(x = "Length of stay (days)", y = "Count")
+
+ggplot(tibble(days = los), aes(x = log(days))) +
+  geom_histogram(bins = 30) +
+  labs(x = "log(Length of stay (days))", y = "Count")
+```
+
+```{r}
+# computed on the original, skewed data
+mean(los)
+median(los)
+t.test(los)$conf.int          # CI for the mean, from a skewed sample of 40
+
+# computed on the logged data
+exp(mean(log(los)))           # geometric mean
+exp(t.test(log(los))$conf.int)  # CI for the geometric mean
+```
+
+Note that the CI for the geometric mean isn't symmetric around the estimate: it extends further above it than below, the way the data do.
+
+**When you really need the mean.** Sometimes the mean is the right quantity even for skewed data: if you're budgeting for total costs, the mean cost per patient times the number of patients is what matters, and the median would underestimate it. Then you need either a large sample or methods beyond this course (bootstrap intervals, models designed for costs). This is a good time to talk to a statistician.

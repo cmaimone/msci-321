@@ -1,0 +1,259 @@
+---
+title: "Week 7 Exercises (Answers)"
+format:
+  html:
+    embed-resources: true
+    toc: true
+project:
+  execute-dir: project
+editor_options:
+  chunk_output_type: console
+---
+
+```{r}
+#| message: false
+library(tidyverse)
+```
+
+```{r}
+#| message: false
+healthdata <- read_csv("data/nhanes.csv")
+
+healthdata <- healthdata %>%
+  mutate(
+    health_level = factor(health_level,
+                          levels = c("Poor", "Fair", "Good", "Vgood", "Excellent"),
+                          labels = c("Poor", "Fair", "Good", "Very good", "Excellent"))
+  )
+```
+
+# Exercise 1: CIs for means
+
+Part A, step by step for the Poor group:
+
+```{r}
+chol_poor <- healthdata %>%
+  filter(health_level == "Poor", !is.na(cholesterol)) %>%
+  pull(cholesterol)
+
+n <- length(chol_poor)
+xbar <- mean(chol_poor)
+s <- sd(chol_poor)
+se <- s / sqrt(n)
+t_mult <- qt(0.975, df = n - 1)
+
+n
+xbar
+s
+se
+t_mult
+xbar - t_mult * se
+xbar + t_mult * se
+
+t.test(chol_poor)$conf.int
+
+# with 1.96 instead
+xbar - 1.96 * se
+xbar + 1.96 * se
+```
+
+With 18 people, the t multiplier is about 2.11 instead of 1.96, so the CI is about 8% wider. That's a real difference at this sample size; for the larger groups it's negligible.
+
+Part B:
+
+```{r}
+chol_by_health <- healthdata %>%
+  filter(!is.na(cholesterol), !is.na(health_level)) %>%
+  group_by(health_level) %>%
+  summarize(n = n(),
+            mean = mean(cholesterol),
+            sd = sd(cholesterol),
+            se = sd / sqrt(n),
+            lower = mean - qt(0.975, df = n - 1) * se,
+            upper = mean + qt(0.975, df = n - 1) * se)
+
+chol_by_health
+```
+
+Check n against `count()`:
+
+```{r}
+healthdata %>%
+  filter(!is.na(cholesterol)) %>%
+  count(health_level)
+```
+
+```{r}
+ggplot(chol_by_health, aes(x = health_level, y = mean, ymin = lower, ymax = upper)) +
+  geom_pointrange() +
+  labs(x = "Self-reported health", y = "Mean cholesterol (mmol/L), with 95% CI") +
+  theme_minimal()
+```
+
+The Poor group's interval is widest mainly because it has far fewer people (18, compared with 76 to 253 in the other groups). Its SD is also somewhat larger (about 1.4 vs. about 1.0), but the small n is what makes its SE three to five times larger than the others'. With four times as many people, its interval would be about half as wide.
+
+For the group sizes here, t and 1.96 give similar results except for the Poor group, where `qt(0.975, df = n - 1)` is about 2.1 instead of 1.96.
+
+In a Table 1, report the mean and SD (or median and IQR), which describe the people. In a results sentence about an estimate, report the mean with its CI.
+
+The NA group was dropped here because it isn't a health level. Whether to show it depends on the purpose; either way, say how many people were excluded.
+
+# Exercise 2: Proportions and reporting
+
+Part A, Wald step by step and Wilson with `prop.test()`:
+
+```{r}
+sleep_by_activity <- healthdata %>%
+  filter(!is.na(sleep_trouble)) %>%
+  group_by(physically_active) %>%
+  summarize(n = n(),
+            x = sum(sleep_trouble == "Yes"),
+            p = x / n,
+            wald_lower = p - qnorm(0.975) * sqrt(p * (1 - p) / n),
+            wald_upper = p + qnorm(0.975) * sqrt(p * (1 - p) / n)) %>%
+  rowwise() %>%
+  mutate(wilson_lower = prop.test(x, n, correct = FALSE)$conf.int[1],
+         wilson_upper = prop.test(x, n, correct = FALSE)$conf.int[2]) %>%
+  ungroup()
+
+sleep_by_activity
+```
+
+An alternative that skips `rowwise()` is to get the counts and call `prop.test()` separately for each group:
+
+```{r}
+count(healthdata, physically_active, sleep_trouble)
+
+prop.test(84, 405, correct = FALSE)$conf.int    # physically active
+prop.test(104, 395, correct = FALSE)$conf.int   # not physically active
+```
+
+With about 400 people per group and proportions around 20–26%, Wald and Wilson agree to within a few tenths of a percentage point. By age decade:
+
+```{r}
+healthdata %>%
+  group_by(age_decade) %>%
+  summarize(n = n(),
+            x = sum(sleep_trouble == "Yes"),
+            p = x / n,
+            wald_lower = p - qnorm(0.975) * sqrt(p * (1 - p) / n),
+            wald_upper = p + qnorm(0.975) * sqrt(p * (1 - p) / n)) %>%
+  rowwise() %>%
+  mutate(wilson_lower = prop.test(x, n, correct = FALSE)$conf.int[1],
+         wilson_upper = prop.test(x, n, correct = FALSE)$conf.int[2]) %>%
+  ungroup()
+```
+
+Even the smallest group here has 90 people, so the differences are still small.
+
+Part B, one version:
+
+> Among the 405 participants who reported at least moderate physical activity, 84 (20.7%; 95% CI 17.1% to 25.0%, Wilson) reported trouble sleeping.
+
+Part C:
+
+```{r}
+p1 <- 1 / 15
+p1 - qnorm(0.975) * sqrt(p1 * (1 - p1) / 15)   # Wald
+p1 + qnorm(0.975) * sqrt(p1 * (1 - p1) / 15)
+prop.test(1, 15, correct = FALSE)$conf.int      # Wilson
+binom.test(1, 15)$conf.int                      # Clopper-Pearson
+```
+
+The Wald interval goes below 0% and is too narrow on the high side. Report Wilson or Clopper-Pearson. For a safety outcome in a pilot study, Clopper-Pearson is a reasonable choice because it doesn't understate uncertainty. Either way, the interval shows that a complication rate close to 30% is still compatible with these data.
+
+# Exercise 3
+
+```{r}
+healthdata %>%
+  filter(!is.na(sleep_hours)) %>%
+  group_by(sleep_trouble) %>%
+  summarize(n = n(),
+            mean = mean(sleep_hours),
+            sd = sd(sleep_hours),
+            se = sd / sqrt(n),
+            lower = mean - qt(0.975, df = n - 1) * se,
+            upper = mean + qt(0.975, df = n - 1) * se)
+```
+
+Or for one group at a time with `t.test()`:
+
+```{r}
+healthdata %>%
+  filter(sleep_trouble == "Yes") %>%
+  pull(sleep_hours) %>%
+  t.test()
+```
+
+# Exercise 4
+
+```{r}
+healthdata %>%
+  filter(gender == "female", !is.na(weight)) %>%
+  group_by(age_decade) %>%
+  summarize(n = n(),
+            mean = mean(weight),
+            sd = sd(weight),
+            se = sd / sqrt(n),
+            lower = mean - qt(0.975, df = n - 1) * se,
+            upper = mean + qt(0.975, df = n - 1) * se,
+            width = upper - lower)
+```
+
+The widest interval is for the 40–49 group, not the smallest group (60–69, with 49 women). The 40–49 group has the largest SD, and the SE depends on both the SD and n. Sample size isn't the only thing that determines precision.
+
+# Exercise 5
+
+```{r}
+count(healthdata, survey_year, physically_active)
+
+healthdata %>%
+  group_by(survey_year) %>%
+  summarize(n = n(),
+            x = sum(physically_active == "Yes"),
+            p = x / n) %>%
+  rowwise() %>%
+  mutate(lower = binom.test(x, n)$conf.int[1],
+         upper = binom.test(x, n)$conf.int[2]) %>%
+  ungroup()
+```
+
+# Exercise 6
+
+```{r}
+binom.test(0, 120)$conf.int
+3 / 120
+```
+
+The Clopper-Pearson interval goes from 0% to about 3.0%; the rule of three gives 2.5%. To a patient: "None of the 120 people in the study had this side effect. That doesn't mean it never happens, but it's probably uncommon: likely fewer than 3 in 100 people."
+
+# Exercise 7
+
+```{r}
+chol <- healthdata$cholesterol[!is.na(healthdata$cholesterol)]
+
+# if cholesterol were normal
+1 - pnorm(6.2, mean = mean(chol), sd = sd(chol))
+qnorm(0.95, mean = mean(chol), sd = sd(chol))
+
+# in the data
+mean(chol > 6.2)
+quantile(chol, 0.95)
+```
+
+The normal approximation is close but not exact. Cholesterol is a little right-skewed, so the normal distribution doesn't match the data perfectly in the tails, which is where these questions are. Use the data directly when you have it; the normal distribution is a model.
+
+# Exercise 8
+
+```{r}
+ggplot(healthdata, aes(x = income_poverty_ratio)) +
+  geom_histogram(binwidth = 0.25, boundary = 0) +
+  theme_minimal()
+
+t.test(healthdata$income_poverty_ratio)$conf.int
+sum(!is.na(healthdata$income_poverty_ratio))
+```
+
+It's not close to normal: it's spread fairly evenly from 0 to 5, with a big spike at 5 (values above 5 were recorded as 5). But it's bounded, not heavily skewed, and the sample is over 700, so the CI for the mean is trustworthy.
+
+Whether the mean is a good summary is a separate question. Because everything above 5 was recorded as 5, the mean understates the true average, and the spike makes the distribution hard to summarize with any single number. For a paper, the median and IQR, or the share of people below the poverty line (ratio under 1), would be more informative.
