@@ -1,651 +1,647 @@
 ---
-title: "Week 8: Statistical Relationships"
+title: "Week 8: Hypothesis Tests"
 format:
   html:
     embed-resources: true
-editor_options: 
+    toc: true
+    html-math-method: mathml
+editor_options:
   chunk_output_type: console
 ---
+
+# Before we start
+
+The pre-readings covered the concepts: the logic of a hypothesis test, how to read a p-value, how to choose among t-tests, tests of proportions, chi-squared and Fisher's exact tests, and correlation, and what determines power. Today is about doing it: running each test in R, reading the output, checking that the test fits the data, reporting the result, and calculating a sample size.
+
+Here's a sentence like one you'd find in the results section of a paper:
+
+> Intubation was rated more difficult with the Pentax AWS than with the Macintosh laryngoscope (mean 52.1 vs. 38.2 on a 0–100 scale; difference 13.9, 95% CI 2.0 to 25.8; p = 0.022, Welch's t-test).
+
+By the end of today you should be able to produce a sentence like this from data, and choose the right test to produce it.
 
 # Setup
 
 ```{r}
+#| message: false
 library(tidyverse)
-library(janitor)  # this replaces the chisq.test function to make it tidyverse friendly
+library(janitor)
+
+theme_set(theme_classic() + theme(strip.background = element_blank()))
 ```
 
+## The laryngoscope trial
 
-We're going to use penguins data:
+The main dataset today is from the trial in the pre-reading: 99 patients with obesity, randomized to intubation with a video laryngoscope (Pentax AWS) or the standard Macintosh laryngoscope. The data are from the [medicaldata package](https://higgi13425.github.io/medicaldata/) (contributed by Amy Nowacki), from [Abdallah et al., 2011](https://doi.org/10.1213/ANE.0b013e31822cf47d); we've renamed some variables and recoded values to make them easier to read.
 
 ```{r}
-penguins <- read_csv("data/penguins_modified.csv")
-```
-
-This dataset is a modified version of the data in the [palmerpenguins package](https://allisonhorst.github.io/palmerpenguins/).  We've made some additions and changes.
-
-```{r, eval=FALSE}
-View(penguins)
+#| message: false
+lar <- read_csv("data/laryngoscope.csv")
 ```
 
 Variables:
 
-* species: categorical: Adelie, Chinstrap, Gentoo
-* island: categorical: Biscoe, Dream, Torgersen
-* sex: categorical: female, male
-* year: categorical: 2007, 2008, 2009
-* bill_length_mm: continuous
-* bill_depth_mm: continuous
-* flipper_length_mm: continuous
-* body_mass_g: continuous
+- **id**: patient ID
+- **device**: randomized laryngoscope: "Macintosh" or "Pentax AWS"
+- **age**: age in years
+- **sex**: female or male
+- **asa**: American Society of Anesthesiologists physical status, 1 (healthy) to 4 (severe disease)
+- **bmi**: body mass index (kg/m²)
+- **mallampati**: Mallampati score, 1 to 4: a pre-surgery prediction of how hard intubation will be (higher = harder)
+- **first_attempt_success**: whether intubation succeeded on the first attempt (yes/no)
+- **attempts**: number of intubation attempts
+- **intubation_time**: total time to intubate, in seconds
+- **intubation_success**: whether intubation eventually succeeded with the assigned device (yes/no)
+- **ease**: the anesthesiologist's rating of how hard intubation was, 0 (extremely easy) to 100 (extremely difficult)
+- **bleeding**: trace bleeding (yes/no)
+- **sore_throat**: severity of sore throat after surgery: none, mild, moderate, severe
 
-Plus some additional fictional variables that were not in the original data:
-
-* body_mass2_g: continuous: a second measure of body mass
-* has_offspring: boolean/logical: TRUE/FALSE
-* health_status: categorical: good, fair, poor
-
-
-# Statistical Relationships
-
-As we explore the relationship between different types of variables, we often want to test whether those relationships are significant: are they real or likely to hold with other data, or are they part of the expected variability and noise in the data?
-
-The type of statistical test we use depends on whether we're working with continuous or categorical variables.
-
-# Correlation: Two Continuous
-
-One way to look at the relationship between two continuous variables is the correlation. 
+`sore_throat` is ordered, so make it a factor with the levels in order (week 5):
 
 ```{r}
-ggplot(penguins, aes(flipper_length_mm, body_mass_g)) +
-  geom_point()
+lar <- lar %>%
+  mutate(sore_throat = factor(sore_throat, levels = c("none", "mild", "moderate", "severe")))
+
+lar
 ```
 
-Correlation looks at whether there is a **linear** relationship.  `cor()` takes two vectors.
+## NHANES
+
+We'll also use the NHANES data from the last two weeks, for examples where the same people were measured more than once, and for practice. As before, we're ignoring the survey weights.
 
 ```{r}
-cor(penguins$flipper_length_mm, penguins$body_mass_g)
-```
-
-`NA`!
-
-The `NA` options for `cor()` are slightly different than for `mean()` or other similar functions.  The `NA` options are different because `cor()` can also be used with matrices of numeric values.  When computing the correlation between two variables, the option to use is:
-
-```{r}
-cor(penguins$flipper_length_mm, penguins$body_mass_g, use = "pairwise")
-```
-
-Correlation is symmetrical: the order of the variables doesn't matter:
-
-```{r}
-cor(penguins$body_mass_g, penguins$flipper_length_mm, use = "pairwise")
-```
-
-## Correlation Assumptions
-
-The default type of correlation computed with `cor()` is Pearson's correlation.  It assumes:
-
-* Variables are both continuous
-* The variables have a linear relationship (plot the data to check)
-* The variables are roughly normally distributed (also a good time to plot)
-* No notable outliers 
-
-```{r}
-hist(penguins$flipper_length_mm)  # should make us suspicious of groups
-hist(penguins$body_mass_g)
-```
-
-
-When these assumptions are violated, you can still compute a correlation, but the result does not meaningfully describe the relationship between the variables, and any hypothesis testing as to whether the variables have a relationship may not be valid.  If the data do not conform to these assumptions, there are other types of correlation measures (more on these below).
-
-
-## Correlation Test
-
-To determine whether a correlation is statistically significant (different from 0), we can use `cor.test()`
-
-```{r}
-cor.test(penguins$flipper_length_mm, penguins$body_mass_g, use = "pairwise")
-```
-
-In addition to computing the correlation coefficient, which ranges between -1 and 1, it also computes a t statistic (more on these below) and runs a hypothesis test where the null hypothesis is that there is no correlation between the variables.  p-values < 0.05 are often considered to be statistically significant, meaning that there is less than a 5% chance of seeing the given correlation statistic if there was truly no relationship between the two variables.
-
-The result is affected by how many observations are included; if you have enough observations, even very small correlations will be statistically significant even if they're aren't substantively significant.
-
-Usually correlation alone is not sufficient for testing the relationship between variables.  While correlation is a good measure to check as part of exploratory analysis of the relationships between variables, usually we'd use more complicated statistical models that let us incorporate other variables as well when making claims about the statistical significance of the relationship between two variables.
-
-We always want to plot the data as well when computing a correlation.  Why?  These all have the same correlation: https://static.scientificamerican.com/sciam/assets/Image/2023/saw0224Math31_d3.png  (This is Anscombe's quartet).
-
-## Correlation with Tidyverse
-
-You can compute a correlation within a Tidyverse workflow:
-
-```{r}
-penguins %>%
-  summarize(correlation = cor(flipper_length_mm, body_mass_g, use="pairwise"))
-
-penguins %>%
-  group_by(species) %>%
-  summarize(correlation = cor(flipper_length_mm, body_mass_g, use="pairwise"))
-```
-
-You'd need to use the broom package to get the output from `cor.test()` into a tidy format, since it produces multiple pieces of output (not just a single value).
-
-## TRY IT
-
-Compute the correlation between bill_length_mm and bill_depth_mm.  Is this correlation statistically different from 0?
-
-```{r}
-
-```
-
-Now, compute the correlation between these variables again *per species*.
-
-```{r}
-
-```
-
-What do you notice?
-
-## Correlation Matrix
-
-If you want to compute the correlation between multiple continuous variables at the same time, you can create a correlation matrix. You need to ensure that all of the included variables are numeric.
-
-```{r}
-select(penguins, bill_length_mm:body_mass_g)
-# penguins[, 3:6]
-
-select(penguins, bill_length_mm:body_mass_g) %>% 
-  cor(use="pairwise")
-# cor(penguins[, 3:6], use="pairwise")
-```
-
-
-### Bonus: Visualizing a Correlation Matrix
-
-Examples
-
-```{r}
-select(penguins, bill_length_mm:body_mass_g) %>% 
-  cor(use="pairwise") %>%
-  # cor() returns a matrix: make it a data frame
-  as_tibble(rownames = "var1") %>%
-  # ggplot needs data in a particular format:
-  pivot_longer(-var1, names_to="var2") %>%
-  ggplot(aes(x=var1, y=var2, fill=value)) +
-  geom_tile() +
-  # ensuring an appropriate color scale
-  scale_fill_gradient2(low = "blue", 
-                       high = "red", 
-                       mid = "white", 
-                       midpoint = 0, 
-                       limit = c(-1,1), 
-                       space = "Lab", 
-                       name="Correlation") +
-  coord_fixed() + # make squares
-  theme_minimal() +
-  theme(panel.grid = element_blank())
-```
-
-Just one half, since it's symmetric.
-
-```{r}
-select(penguins, bill_length_mm:body_mass_g) %>% 
-  cor(use="pairwise") %>%
-  as_tibble(rownames = "var1") %>%
-  pivot_longer(-var1, names_to="var2") %>%
-  filter(var1 >= var2) %>%  # works because variables are presented in alpha order in the plot
-  ggplot(aes(x=var1, y=var2, fill=value)) +
-  geom_tile() +
-  scale_fill_gradient2(low = "blue", 
-                       high = "red", 
-                       mid = "white", 
-                       midpoint = 0, 
-                       limit = c(-1,1), 
-                       space = "Lab", 
-                       name="Correlation") +
-  geom_text(aes(label=round(value, 2))) +  # add values directly
-  coord_fixed() + 
-  theme_minimal() +
-  theme(panel.grid = element_blank())
-```
-
-Or look at packages (ggcorrplot is one example) designed to create these types of plots.
-
-## Rank Correlation
-
-If the assumptions for Pearson's correlation aren't met, there are some other options for computing correlation.
-
-Kendall's rank correlation, usually reported with the Greek letter tau, does not rely on any assumptions about the distribution of the two variables.  It converts values to their rank, and looks at the extent to which observations have values on the two variables that rank similarly.
-
-It captures any type of monotonic relationship between two variables, not just a linear relationship.  Monotonic means that if you look at the slope of the line describing the relationship between two variables, it either never is negative (it's monotonically positive) or never is positive (monotonically negative).  This allows for lines that curve, but not ones where the line bends in the opposite direction it was going before (up or down).
-
-What do we mean by rank?
-
-```{r}
-mab <- penguins %>%
-  filter(species == "Adelie", island == "Biscoe", sex=="male") %>%
-  select(bill_length_mm, bill_depth_mm) %>%
-  mutate(bill_length_rank = rank(bill_length_mm),
-         bill_depth_rank = rank(bill_depth_mm)) 
-
-# original data
-mab %>%
-  ggplot(aes(bill_length_mm, bill_depth_mm)) +
-  geom_point()
-
-# ranks
-mab %>%
-  ggplot(aes(bill_length_rank, bill_depth_rank)) +
-  geom_point()
-```
-
-
-```{r}
-cor(mab$bill_length_mm, mab$bill_depth_mm)
-cor(mab$bill_length_mm, mab$bill_depth_mm, method="kendall")
-```
-
-
-There is another rank correlation, Spearman's correlation, but Kendall's is generally preferred and has better statistical properties.  
-
-
-
-# t-test: Categorical and Continuous
-
-Is the average body mass of female penguins different than that of male penguins?  This is an example of investigating the relationship between a continuous variable (body mass) and a categorical variable (sex). 
-
-Note: proportions look continuous, but they're bounded between 0 and 1, so need to be treated differently.  Count data can also look roughly continuous initially (although limited to integer values), but there are different tests for count data.
-
-To test whether the average body mass of female penguins is different than that of male penguins, we can use a t-test to see how the mean differs across two groups.  The null hypothesis is that there is no difference in the group means.
-
-When using t-tests to compare the means of two samples, the following should be true:
-
-* Observations (rows of the data) are independent of each other 
-* Observations were randomly sampled from their populations
-* The values in the two groups should be approximately normally distributed 
-* Both groups should have approximately equal variances (but there are standard ways to deal with them not being - in fact, the default setting for t.test() is that variances are not equal)
-
-t-test results are fairly robust to stretching the assumption about normality
-
-```{r}
-penguins %>%
-  group_by(sex) %>%
-  summarize(mean(body_mass_g, na.rm=TRUE),
-            sd(body_mass_g, na.rm=TRUE),
-            var(body_mass_g, na.rm=TRUE))
-
-penguins %>%
-  filter(!is.na(sex)) %>%
-  ggplot(aes(body_mass_g)) +
-  geom_histogram() + 
-  facet_grid(rows=vars(sex))
-```
-
-The penguin body mass data is bimodal because there are multiple species of penguins included in the dataset.  It looks like we need to analyze species separately here.
-
-```{r}
-penguins %>%
-  filter(species == "Adelie") %>%
-  group_by(sex) %>%
-  summarize(mean(body_mass_g, na.rm=TRUE),
-            sd(body_mass_g, na.rm=TRUE),
-            var(body_mass_g, na.rm=TRUE))
-
-penguins %>%
-  filter(!is.na(sex), species == "Adelie") %>%
-  ggplot(aes(body_mass_g)) +
-  geom_histogram() + 
-  facet_grid(rows=vars(sex))
-```
-
-This looks better.
-
-The easiest way to specify that we want to compare the average value of a variable between two groups is to use R's formula syntax, which includes a `~`.  `~` is read as "as a function of".  So to test whether average body mass differs as a function of sex:
-
-```{r}
-t.test(body_mass_g ~ sex, 
-       data = filter(penguins, species == "Adelie"))
-```
-
-We can also supply the two vectors of values to compare:
-
-```{r}
-t.test(penguins$body_mass_g[penguins$species == "Adelie" & penguins$sex == "male"],
-       penguins$body_mass_g[penguins$species == "Adelie" & penguins$sex == "female"])
-```
-
-
-The output includes the mean values for each group, a confidence interval on the *difference* between the two means, the test statistic (t - this is what follows a t distribution), df (degrees of freedom for the t distribution), and the p-value.  p-values < 0.05 are often considered to be statistically significant, meaning that there is less than a 5% chance of seeing the given test statistic (t value) if there was truly no difference in means between the two groups.
-
-p-value < 2.2e-16 indicates that the p-value is smaller than the smallest number R can reliably track (with normal operations).
-
-t-tests will drop observations with a missing value on either variable automatically from the analysis; there is no indication in the t-test results that this has happened.  
-
-If the continuous variable has more than 2 groups, you will need a test or model other than a t-test, such as ANOVA.  
-
-## TRY IT
-
-For Chinstrap penguins, does average flipper_length_mm differ by sex? 
-
-```{r}
-
-```
-
-
-## t-test: Accessing Results
-
-If you need the values from the t-test results, instead of copying them from the output in the console, you can extract them from the result of the test.  Save the test result to a variable, and then you can access its components:
-
-```{r}
-t1 <- t.test(penguins$body_mass_g ~ penguins$sex)
-
-# t1 is not a data frame, but we can use some of the same functions/syntax to get components
-names(t1)     # names() works for a variety of objects besides data frames
-t1$statistic  # $ is used generally in R to get a named element from a containing object
-t1$p.value
-```
-
-
-## Single Variable t-test
-
-t-tests can also be used in other situations, such as comparing pre and post measures for participants in an experiment or testing whether a single value, such as the mean of a variable, is different from 0 (or another value).
-
-Instead of comparing the mean of two groups of observations, we can compare whether the mean is different than a specific value.  The specific value of interest is often 0 (the null hypothesis is that the mean is 0), but we can compare the mean to any value (the null hypothesis is that the mean is some other value).
-
-We can specify a comparison value with the `mu` argument, which defaults to 0.
-
-The null hypothesis is that the mean = mu.
-
-```{r}
-t.test(penguins$bill_depth_mm, mu = 17)
-```
-
-
-## One-Sided t-test
-
-For any t-test, the null hypothesis is often of the form that a value (mean, difference in means) is 0 (or another value), so the alternative is that the value isn't 0.  But if we know that it's not possible for the value to be negative (or positive), or have a theoretical reason why we're only testing one direction of the relationship, we can specify the null as, for example, value <= 0.  This will compute the same t test statistic, but the p-value will be cut in half, because we looking at the probability in just one tail of the distribution, not both.
-
-Example: Do penguins' bill depths average more than 17 mm?
-
-```{r}
-t.test(penguins$bill_depth_mm, mu = 17, alternative = "greater")
-```
-
-
-## Paired t-test
-
-A paired t-test is used when you have more than one measurement per observation.  Instead of comparing averages across two groups, we instead test whether the difference between measurement 1 and measurement 2, averaged across observations (people, penguins, etc.), is different than 0 (or another specified value).
-
-There are two body mass measurements in the penguins data:
-
-```{r}
-mean(penguins$body_mass_g, na.rm=TRUE)
-mean(penguins$body_mass2_g, na.rm=TRUE)
-
-t.test(penguins$body_mass_g, penguins$body_mass2_g, paired = TRUE)
-```
-
-It computes the first variable minus the second variable, so the order of the observations needs to be the same in each vector (as it would be if you're taking the vectors from rows of the same data frame).  If the difference is positive, it means that the value of the first variable tends to be higher than the value of the second variable.  
-
-
-## TRY IT
-
-Look at the built in ToothGrowth data.  We want to know: Does supplement type (supp) affect tooth length (len) at the 2.0 dose level?
-
-```{r}
-ToothGrowth
-```
-
-Should we use a t-test with this data?  What type of t-test is appropriate?
-
-```{r}
-
-```
-
-
-## TRY IT
-
-Look at the built-in `sleep` data.  `extra` is the increase of sleep compared to control.  group is which of two drugs they received.  ID is the patient.
-
-```{r}
-sleep
-```
-
-We want to know: Does drug 1 (group == 1) have the same effect on sleep as drug 2 (group == 2)?
-
-Should we use a t-test with this data?  What type of t-test is appropriate?
-
-```{r}
-
-```
-
-
-
-# Chi-squared: Two Categorical
-
-To test whether there is a relationship between two categorical variables, we can use a Chi-squared test.  If the two variables are completely independent of each other, then the way that observations of one variable are distributed across the groups of the second shouldn't vary.   
-
-* Categories of both variables need to be mutually exclusive 
-* Observations need to be independent and randomly sampled
-* With small tables, such as a 2x2, there should be at least 5 observations in each cell of the table
-
-```{r}
-table(penguins$has_offspring, penguins$health_status)
-
-# how TRUE and FALSE observations of has_offspring are distributed across health_status categories
-prop.table(table(penguins$has_offspring, penguins$health_status), 
-           margin = 1)  # 1 = rows
-
-# how different health_status categories are distributed in terms of has_offspring
-prop.table(table(penguins$has_offspring, penguins$health_status), 
-           margin = 2)  # 2 = columns
-```
-
-A Chi-squared test doesn't tell us what the relationship is, just whether there is a difference in proportions across categories between different groups.
-
-```{r}
-chisq.test(penguins$has_offspring, penguins$health_status)
-
-# order doesn't matter
-chisq.test(penguins$health_status, penguins$has_offspring)
-```
-
-It's called a Chi-squared test because the computed test statistic follows a Chi-squared distribution.  
-
-## Fisher's Exact Test
-
-But what if we do have < 5 observations in a cell in the frequency table?  We use Fisher's exact test instead.  Instead of using a formula for estimating the values, it computes the test exactly.
-
-```{r}
-table(penguins$island, penguins$tested_positive)
-
-chisq.test(penguins$island, penguins$tested_positive)  ## gives a warning
-
-fisher.test(penguins$island, penguins$tested_positive)
-```
-
-
-## TRY IT
-
-Is there any relationship between the species and tested_positive variables?
-
-```{r}
-
-```
-
-
-
-# Odds and Relative Risk
-
-When we start looking at the proportion of observations that fall into different groups, there are some additional measures we might be interested in:
-
-* Relative risk (AKA risk ratio, RR): used for comparing if an event is more likely to happen in one group than the other.  It compares the proportion of observations where an event happens across groups.  It is the probability of event in group 1 / probability of event in group 2.  If the event is more likely in group 1, the risk ratio will be greater than 1.  
-* Odds ratio (OR): first computes the odds for each group, which is the ratio of the probability of an event (p) to the probability of not the event (1-p): p/(1-p).  It is the expected number of events/successes for each non-event/failure.  An odds ratio compares the odds for two groups: (p1/(1-p1)) / (p2/(1-p2)).
-
-With our penguins data, let's look at has_offspring as the event.  We're compare Adelie and Chinstrap penguins as our two groups. 
-
-```{r}
-# risk ratio
-a <- sum(penguins$species == "Adelie" & penguins$has_offspring)/sum(penguins$species == "Adelie")
-a
-b <- sum(penguins$species == "Chinstrap" & penguins$has_offspring)/sum(penguins$species == "Adelie")
-b
-a/b
-```
-
-Adelie penguins are 2.375 times more likely than Chinstrap penguins to have offspring.
-
-```{r}
-# odds ratio
-a_odds <- a/(1-a)  # Adelie
-a_odds  # 3 times as many Adelie penguins have offspring than don't have offspring
-
-# or, compute as:
-a_odds <- sum(penguins$species == "Adelie" & penguins$has_offspring)/sum(penguins$species == "Adelie" & !penguins$has_offspring)
-a_odds
-
-b_odds <- b/(1-b) # Chinstrap
-b_odds  # about half as many have offspring as don't
-
-a_odds/b_odds
-```
-
-Adelie penguins have over 6 times the odds of having offspring as Chinstrap penguins (odds is not the same as probability).
-
-If you're computing relative risk or odds ratios, you would generally report them with a confidence interval around the value (you can look up the formulas).  
-
-If you're just computing a single value, RR is generally easier to interpret.  Odds and odds ratios get used because they have other statistical properties and come up in some statistical models and tests.  
-
-Learn more: https://pmc.ncbi.nlm.nih.gov/articles/PMC4640017/
-
-# Practice
-
-Using the health dataset from the [National Health and Nutrition Examination Survey](https://wwwn.cdc.gov/nchs/nhanes/).  We're ignoring study weights that would make this data representative of the population.
-
-Some variables:
-
-* **id**: unique ID for the participant
-* **survey_year**: 2 different survey years: "2009_10" "2011_12"
-* **gender**: male or female
-* **age**: age in years (integer values)
-* **age_decade**: categorical age grouping
-* **education**: education level completed, text values
-* **marital_status**: marital status, text values
-* **work_status**: work status, text values
-* **income_poverty_ratio**: ratio of participant income to the poverty line
-* **weight**: weight in kg
-* **height**: height in cm
-* **pulse**: heart beats per minute 
-* **bp_sys1**: first systolic (top) blood pressure measure
-* **bp_dia1**: first diastolic (bottom) blood pressure measure
-* **bp_sys2**: second systolic (top) blood pressure measure
-* **bp_dia2**: second diastolic (bottom) blood pressure measure
-* **bp_sys3**: third systolic (top) blood pressure measure
-* **bp_dia3**: third diastolic (bottom) blood pressure measure
-* **cholesterol**: total cholesterol, in millimoles per liter (mmol/L); multiply by 38.67 to convert to US measure in mg/dL
-* **health_level**: participant-reported overall health level, categorical
-* **sleep_hours**: number of hours of sleep per weeknight, integer values
-* **sleep_trouble**: binary indicator of whether participant has sleep problems (Yes/No)
-* **physically_active**: binary indicator of whether participant participates in at least moderate physical activities (Yes/No)
-
-
-```{r}
+#| message: false
 healthdata <- read_csv("data/nhanes.csv")
+
+healthdata <- healthdata %>%
+  mutate(
+    health_level = factor(health_level,
+                          levels = c("Poor", "Fair", "Good", "Vgood", "Excellent"),
+                          labels = c("Poor", "Fair", "Good", "Very good", "Excellent"))
+  )
 ```
 
+# Key ideas from the pre-reading
 
-## Exercise 1
+- A hypothesis test starts from a **null hypothesis**, usually "no difference," computes a **test statistic** (usually the estimate's distance from the null value, in SEs), and gives a **p-value**: the probability of a result at least this extreme *if the null were true*.
+- p \< 0.05 is conventionally called statistically significant. A p-value is not the probability that the null is true, and it says nothing about whether a difference is large enough to matter.
+- A 95% CI and a test at α = 0.05 agree: the CI excludes the null value exactly when p \< 0.05. The CI shows how large the difference plausibly is, so report it along with the p-value.
+- A non-significant result isn't evidence of no difference.
+- Choose the test from the types of the variables and the design: two-sample t-test for a continuous outcome in two independent groups; paired t-test for two measurements on the same people; tests of proportions and chi-squared for categorical outcomes (Fisher's exact test when expected counts are small); correlation for two continuous variables.
+- **Power** is the chance a study detects a difference of a given size, if it's there. It depends on the size of the difference, the variability, the sample size, and α.
 
-Is the first BP measure different than the second?
+# Comparing two groups: the two-sample t-test
+
+**Question:** Is intubation rated as harder with one device than the other?
+
+Always look at the data first:
+
+```{r}
+#| fig-height: 2.5
+ggplot(lar, aes(x = ease, y = device)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0, height = 0.15, alpha = 0.4) +
+  labs(x = "Difficulty rating (0 = extremely easy, 100 = extremely difficult)", y = NULL)
+```
+
+```{r}
+lar %>%
+  group_by(device) %>%
+  summarize(n = n(),
+            mean = mean(ease),
+            sd = sd(ease),
+            median = median(ease))
+```
+
+The ratings are spread across most of the scale in both groups, with no extreme outliers, and about 50 patients per group. A t-test is reasonable.
+
+## With `t.test()`
+
+`t.test()` calculates the difference in means, its SE, the t statistic, the degrees of freedom, the p-value, and the CI for the difference, all as described in the pre-reading:
+
+```{r}
+t.test(ease ~ device, data = lar)
+```
+
+This is the first time we've used R's **formula** syntax: `ease ~ device`. Read `~` as "by" or "as a function of." The outcome goes on the left and the grouping variable on the right. We'll use formulas again for regression later in the course. The grouping variable must have exactly two values (filter the data first if it has more).
+
+Because `data = lar` tells R which data frame to look in, the variable names in the formula don't need `lar$` in front of them. Without `data`, R would look for objects called `ease` and `device` in your environment instead of columns in `lar`, and you'd get an error.
+
+The other way to call `t.test()` is with two vectors, one for each group:
+
+```{r}
+mac <- lar$ease[lar$device == "Macintosh"]
+pentax <- lar$ease[lar$device == "Pentax AWS"]
+
+t.test(pentax, mac)
+```
+
+The results are the same, except for the sign: with two vectors, the difference is the first vector minus the second, so here it's Pentax minus Macintosh. Use whichever form fits the way your data are stored. The formula is usually easier when the data are in one data frame with a column for the group.
+
+Reading the output:
+
+- **t, df, p-value**: the test statistic, the degrees of freedom of the t distribution it's compared with, and the two-sided p-value. For Welch's test, the df comes from a formula that combines the two groups' SDs and sizes; when the groups have similar SDs and sizes, as here, it's close to the total n − 2 (97).
+- **alternative hypothesis**: what the test was looking for: a difference in either direction (two-sided).
+- **95 percent confidence interval**: the CI for the *difference* in means, here −25.8 to −2.0.\
+- **sample estimates**: the two group means.
+
+The CI is negative because R subtracts in the order of the groups: the first group minus the second, and groups are in alphabetical order unless the variable is a factor with the level order set differently. Macintosh minus Pentax is negative. To get Pentax minus Macintosh, make `device` a factor with Pentax first, or just flip the signs when you report it: a difference of 13.9 points (95% CI 2.0 to 25.8) higher with the Pentax.
+
+"Welch Two Sample t-test" in the title means R didn't assume the two groups have equal SDs. That's the default, and it's the right choice. (`var.equal = TRUE` gives Student's version. There's no need to use it.)
+
+## Getting the numbers out
+
+Save the result to use its pieces instead of copying from the console:
+
+```{r}
+ease_test <- t.test(ease ~ device, data = lar)
+
+ease_test$p.value
+ease_test$conf.int
+ease_test$estimate
+ease_test$statistic
+```
+
+`names(ease_test)` lists all the parts.
+
+## Missing values
+
+`t.test()` drops observations with a missing value on the outcome or the group, without saying so in the output. Count how many people were actually analyzed:
+
+```{r}
+lar %>%
+  filter(!is.na(ease)) %>%
+  count(device)
+```
+
+There are no missing difficulty ratings, so all 99 patients were used. When there are missing values, report the number analyzed, not the number enrolled.
+
+## Reporting
+
+> Intubation was rated more difficult with the Pentax AWS than with the Macintosh laryngoscope (mean 52.1 vs. 38.2 on a 0–100 scale; difference 13.9, 95% CI 2.0 to 25.8; p = 0.022, Welch's t-test).
+
+Report the group means, the difference with its CI, the exact p-value, and the test. Is a 14-point difference on this scale clinically meaningful? That's a clinical judgment, not a statistical one, and the CI says it could be anywhere from trivial to large.
+
+## A skewed outcome
+
+**Question:** Does time to intubate differ between the devices?
+
+A histogram of each group shows the shape of the distribution better than a box plot:
+
+```{r}
+#| fig-height: 3.5
+ggplot(lar, aes(x = intubation_time)) +
+  geom_histogram(binwidth = 5, boundary = 0) +
+  facet_wrap(~device, ncol = 1) +
+  expand_limits(x = 0) +
+  labs(x = "Time to intubate (seconds)", y = "Number of patients")
+```
+
+Times are right-skewed, like most time measurements: they can't go below zero, and a few intubations took much longer than the rest.
+
+Is a t-test still appropriate? The guidelines from last week for a CI for a mean apply to t-tests too, because a t-test relies on the same thing: a sampling distribution of the mean (or the difference in means) that's close to normal. As a reminder:
+
+| Sample size (per group) | A CI or t-test for means is reasonable if... |
+|----|----|
+| Under about 15 | the data are roughly symmetric, with no outliers |
+| About 15 to 40 | the data aren't strongly skewed and have no extreme outliers |
+| Over about 40 | almost always, except for extremely skewed data (costs, some biomarkers, counts with a few very large values) |
+
+Comparing two groups is somewhat more forgiving than estimating one mean, when the groups are similar in size and shape, as they are here. With about 50 patients per group and moderate skew, a t-test is reasonable:
+
+```{r}
+t.test(intubation_time ~ device, data = lar)
+```
+
+Intubation took an average of 15.7 seconds longer with the Pentax (95% CI 7.9 to 23.5; p < 0.001).
+
+When the skew makes you a little uneasy, it's reasonable to check whether a method that doesn't depend on the shape of the distribution gives the same answer. This is called a **robustness check** (or sensitivity analysis): the t-test is still the main analysis, and the check asks whether its conclusion depends on an assumption. The Wilcoxon rank-sum test, from the pre-reading, compares the groups using the ranks of the values instead of the values, so a few very long times can't have an outsized effect:
+
+```{r}
+wilcox.test(intubation_time ~ device, data = lar)
+```
+
+The Wilcoxon test is also clearly significant (p < 0.001), and the medians go the same direction as the means (26 seconds with the Macintosh, 38 with the Pentax), so the conclusion doesn't depend on the skew. ("With continuity correction" in the output refers to how R handles tied values; you don't need to change anything.) The Wilcoxon test answers a slightly different question (whether times in one group tend to be higher) and gives only a p-value, so report the t-test's difference in means and CI, and mention the check: "a Wilcoxon rank-sum test gave the same conclusion."
+
+If the two had disagreed, that would usually mean the sample is small or the data are very skewed, and the choice of method matters. That's a good time to check with a statistician. (Another option for skewed data is to analyze the logged values, as in the appendix to last week's class materials.)
+
+## More than two groups
+
+`t.test()` with a formula needs a grouping variable with exactly two values. With more groups (comparing cholesterol across five `health_level` groups, say), the usual method is a one-way ANOVA, `aov()`, which tests whether any of the group means differ. We'll come back to this with regression later in the course.
+
+# Exercise 1: Two-sample t-tests
+
+In NHANES, is mean pulse different for people who are and aren't physically active? Plot the data, run the test, and write a sentence reporting the result. How many people were included?
 
 ```{r}
 
 ```
 
-## Exercise 2
+# Same people measured twice: paired and one-sample t-tests
 
-Is there a relationship between gender and education?
+**Question:** NHANES measured blood pressure three times in a row. Is the first systolic reading different from the second, on average?
+
+The paired t-test needs both readings for each person. Keep only people with both, so the two vectors line up person by person:
+
+```{r}
+bp_both <- healthdata %>%
+  filter(!is.na(bp_sys1), !is.na(bp_sys2))
+
+nrow(bp_both)
+
+t.test(bp_both$bp_sys1, bp_both$bp_sys2, paired = TRUE)
+```
+
+The first reading averaged 1.2 mmHg higher than the second (95% CI 0.7 to 1.6; p \< 0.001). The difference is computed as first vector minus second, so a positive difference means the first reading was higher.
+
+(`t.test()` will drop incomplete pairs on its own if you give it the full columns. Filtering first makes it explicit and lets you report the n.)
+
+## A paired test is a one-sample test of the differences
+
+Compute each person's difference, and test whether its mean is 0. Same t, same p, same CI:
+
+```{r}
+bp_both <- bp_both %>%
+  mutate(bp_change = bp_sys1 - bp_sys2)
+
+t.test(bp_both$bp_change, mu = 0)
+```
+
+Plotting the differences is the best way to check the assumptions of the paired test: it's their distribution that matters, not the distribution of each reading.
+
+```{r}
+#| fig-height: 2.5
+ggplot(bp_both, aes(x = bp_change)) +
+  geom_histogram(binwidth = 2) +
+  labs(x = "First minus second systolic reading (mmHg)", y = "Count")
+```
+
+## What happens if you ignore the pairing
+
+```{r}
+t.test(bp_both$bp_sys1, bp_both$bp_sys2)
+```
+
+Same difference in means, but the two-sample test treats the readings as if they came from 1,428 different people. The between-person variation in blood pressure swamps the small, consistent within-person change, and p = 0.19. The design determines the test: these are two readings on each of 714 people, so the paired test is correct.
+
+## One-sample t-test
+
+**Question:** Do adults in NHANES sleep 7 hours a night on average, the minimum usually recommended for adults?
+
+`mu` sets the null value (the default mu is 0):
+
+```{r}
+t.test(healthdata$sleep_hours, mu = 7)
+```
+
+The mean is 6.9 hours (95% CI 6.81 to 7.00), and p = 0.051. Just above 0.05. This is a good example of why to report the CI and the exact p-value rather than "not significant": the data are compatible with an average of exactly 7 hours, and with an average about 10 minutes less. Whether 10 minutes of sleep matters is a clinical question, and the answer doesn't change much between p = 0.049 and p = 0.051.
+
+# Exercise 2: Paired and one-sample t-tests
+
+Part A: Is the first diastolic blood pressure reading (`bp_dia1`) different from the second (`bp_dia2`), on average? Run a paired t-test and report the mean difference with its CI. How many people were included?
+
+Part B: Is the third systolic reading (`bp_sys3`) different from the first (`bp_sys1`), on average? Report the mean difference with its CI, and say which direction it goes.
 
 ```{r}
 
 ```
 
+# Comparing proportions
 
+## One proportion
 
-## Exercise 3
+**Question:** 43 of 50 Pentax intubations succeeded on the first attempt. Is that rate different from a benchmark of 95%?
 
-Are systolic and diastolic blood pressure readings correlated?
+`binom.test()` gives an exact test (and last week's Clopper-Pearson CI). `p` sets the null value:
+
+```{r}
+lar %>%
+  filter(device == "Pentax AWS") %>%
+  count(first_attempt_success)
+
+binom.test(x = 43, n = 50, p = 0.95)
+```
+
+`prop.test()` gives an approximate test (and last week's Wilson CI). It's fine for large samples, but with 7 failures out of 50 and a null value near 100%, use the exact test. R warns about this if you try to use `prop.test()`:
+
+```{r}
+prop.test(x = 43, n = 50, p = 0.95, correct = FALSE)
+```
+
+## Two proportions
+
+**Question:** Is the rate of sore throat (any severity) different between devices?
+
+First, make a yes/no variable and count. `sore_throat` is missing for one patient, so count the denominator from the patients with an answer:
+
+```{r}
+lar <- lar %>%
+  mutate(any_sore_throat = if_else(sore_throat == "none", "no", "yes"))
+
+sore_counts <- lar %>%
+  filter(!is.na(any_sore_throat)) %>%
+  group_by(device) %>%
+  summarize(sore_throat = sum(any_sore_throat == "yes"),
+            n = n(),
+            p = sore_throat / n)
+
+sore_counts
+```
+
+`prop.test()` takes a vector of counts with the outcome and a vector of group sizes:
+
+```{r}
+prop.test(x = sore_counts$sore_throat, n = sore_counts$n, correct = FALSE)
+```
+
+The output gives the two proportions, a 95% CI for the difference (first group minus second: −17 to 20 percentage points, that is, from 17 points more sore throats with the Pentax to 20 points more with the Macintosh), and the p-value.
+
+About `correct = FALSE`: we used it last week for the Wilson CI without much explanation. `prop.test()` approximates the distribution of counts, which can only be whole numbers, with a smooth normal curve. By default, it applies a **continuity correction** (Yates's correction) that adjusts for this by shifting each count half a unit toward the null before calculating. The correction overcompensates: it makes p-values larger and CIs wider than they should be, so the test is **conservative** (it rejects the null less often than the 5% it's supposed to, and loses power). `correct = FALSE` turns it off, which gives the standard test of two proportions. When counts are small enough that the approximation is a real concern, use Fisher's exact test instead of relying on the correction.
+
+> Sore throat after surgery was similarly common with both devices (16 of 48 \[33%\] with the Macintosh and 16 of 50 \[32%\] with the Pentax; difference 1.3 percentage points, 95% CI −17.2 to 19.9; p = 0.89).
+
+This is the "absence of evidence" example from the pre-reading: the CI includes differences of nearly 20 percentage points in either direction. The trial wasn't designed (or powered) to compare sore throat rates.
+
+## Chi-squared test
+
+The chi-squared test works from a table of counts:
+
+```{r}
+sore_table <- table(lar$device, lar$any_sore_throat)
+sore_table
+```
+
+To see proportions instead of counts, use `prop.table()` on the table. `margin = 1` makes each row add up to 1 (the proportion with and without a sore throat within each device); `margin = 2` does the same for columns:
+
+```{r}
+prop.table(sore_table, margin = 1)
+```
+
+Now the test:
+
+```{r}
+chisq.test(sore_table, correct = FALSE)
+
+# or
+lar %>%
+  filter(!is.na(any_sore_throat)) |> 
+  tabyl(device, any_sore_throat) |>
+  chisq.test(correct = FALSE)
+```
+
+`table()` drops missing values on its own, while `tabyl()` doesn't. For a 2 × 2 table, this is the same test as `prop.test()`: the same p-value, but without the proportions or the CI for the difference.
+
+```{r}
+prop.test(sore_table, correct = FALSE)
+```
+
+The chi-squared test is more useful for bigger tables. Here's sore throat severity, with all four levels:
+
+```{r}
+severity_table <- table(lar$device, lar$sore_throat)
+severity_table
+
+chisq.test(severity_table)
+```
+
+R warns that the approximation may be incorrect. Look at the expected counts, the counts you'd expect in each cell if severity didn't depend on the device:
+
+```{r}
+chisq.test(severity_table)$expected
+```
+
+Several expected counts are below 5, mostly in the moderate and severe columns. Use Fisher's exact test.
+
+## Fisher's exact test
+
+For the above example,
+
+```{r}
+fisher.test(severity_table)
+```
+
+The p-value is 0.74 (similar to what `chisq.test()` calculated): we can't reject the null that these variables are unrelated. 
+
+Another example:
+
+**Question:** Is overall intubation success different between devices?
+
+```{r}
+success_table <- table(lar$device, lar$intubation_success)
+success_table
+
+fisher.test(success_table)
+```
+
+Only 4 failures in total, so the expected count of failures is about 2 in each group: use Fisher's test. The p-value is 0.12.
+
+Fisher's test also reports an odds ratio and its CI. The estimate is 0 here, because one group had no failures. We'll cover odds ratios next week; for now, use the p-value, and report the counts:
+
+> Intubation with the assigned device eventually succeeded in all 49 Macintosh patients and 46 of 50 (92%) Pentax patients (p = 0.12, Fisher's exact test).
+
+`fisher.test()` is always OK to use, even when expected cell counts are larger.
+
+# Exercise 3: Proportions and categorical variables
+
+Part A: Compare the rate of first-attempt success between the two devices (`lar` data frame, `first_attempt_success` column). Check the expected counts. Which test would you report? Run it, and write a sentence reporting the result.
+
+Part B: In NHANES, is sleep trouble related to physical activity? Report the proportion with sleep trouble in each group, the difference with its CI, and the p-value.
+
+Part C: In NHANES, is physical activity related to `health_level`? Run a chi-squared test, check the expected counts, and describe the relationship using proportions.
 
 ```{r}
 
 ```
 
+# Correlation
 
+**Question:** Are intubations that take longer also rated as harder?
 
-## Exercise 4
+Plot first:
 
-Is the average weight for male and female different?
+```{r}
+#| fig-height: 3
+ggplot(lar, aes(x = intubation_time, y = ease)) +
+  geom_point(alpha = 0.3) +
+  labs(x = "Time to intubate (seconds)", y = "Difficulty rating")
+```
+
+Which correlation? Pearson's correlation, the default, measures how closely the points follow a straight line. It's the right choice when the relationship looks roughly linear, both variables are continuous without strong skew, and there are no extreme outliers.
+
+Use Spearman's correlation instead when:
+
+- one or both variables are strongly skewed or have a few extreme values;
+- the relationship goes consistently up or down but is curved rather than straight;
+- one or both variables are ordinal, like a 1 to 5 rating or the Mallampati score.
+
+Here the relationship looks roughly linear, but intubation time is right-skewed, with a few long times (we saw this in the histograms earlier), and those points could pull Pearson's correlation up or down. This is a borderline case, so we'll run both and compare. Pearson's first:
+
+```{r}
+cor.test(lar$intubation_time, lar$ease)
+```
+
+The correlation is 0.59 (95% CI 0.45 to 0.71), a moderate correlation by the guidelines in the pre-reading. The test's null hypothesis is that the population correlation is 0, which is rarely an interesting question: with 99 patients, a correlation of about 0.2 would already be significant. The estimate and its CI are more informative.
+
+Spearman's correlation uses ranks, so the long times can't have an outsized effect:
+
+```{r}
+cor.test(lar$intubation_time, lar$ease, method = "spearman")
+```
+
+Spearman's ρ is 0.55, close to Pearson's 0.59, so the few long times aren't driving the result, and either is fine to report. If the two had been far apart, that would be a sign to look at the scatterplot again, and to report Spearman's.
+
+The warning means some patients had identical values, so R used an approximate p-value instead of an exact one. That's not a problem.
+
+`cor()` gives just the correlation. Unlike `cor.test()`, it returns `NA` if there are any missing values, and its option for dropping them is different from `mean()`'s:
+
+```{r}
+cor(lar$bmi, lar$ease)                          # bmi is missing for 2 patients
+cor(lar$bmi, lar$ease, use = "complete.obs")
+```
+
+For questions like "is BMI related to difficulty, after accounting for the device and the Mallampati score?", use regression, later in the course.
+
+# Power and sample size
+
+R has two built-in functions for power calculations, `power.t.test()` and `power.prop.test()`. Give them all but one of:
+
+- the sample size per group (`n`)
+- the difference (`delta`)
+- the SD (`sd`)
+- the significance level (`sig.level`, default 0.05)
+- the power (`power`)
+
+They calculate the one you left out. All of the values above are determined before you have the actual data, so they should be determined theoretically or using values from other studies, not from your study data.
+
+## Sample size for comparing two means
+
+Suppose you're planning a new trial comparing two laryngoscopes, with the difficulty rating as the primary outcome. From this trial, the SD is about 30 points. You decide a 15-point difference would be clinically important. How many patients per group for 80% power?
+
+```{r}
+power.t.test(delta = 15, sd = 30, power = 0.8, sig.level = 0.05)
+```
+
+64 per group (always round up), 128 in total. This matches the rule of thumb from the pre-reading: 16 / (15/30)² = 64.
+
+And add patients for dropout: with 10% expected dropout, enroll 64 / 0.9 = 71.1, so 72 per group.
+
+The calculation is only as good as its inputs. Try a range of plausible values:
+
+```{r}
+# sig.level default is 0.05
+power.t.test(delta = 15, sd = 35, power = 0.8)$n   # if the SD is larger
+power.t.test(delta = 10, sd = 30, power = 0.8)$n   # to detect a smaller difference
+power.t.test(delta = 15, sd = 30, power = 0.9)$n   # for 90% power
+```
+
+Leave out `power` instead to get the power of a given design:
+
+```{r}
+power.t.test(n = 50, delta = 15, sd = 30)
+```
+
+With 50 patients per group, the original trial had about 70% power to detect a 15-point difference. (This is a calculation for a planned difference, not the "observed power" the pre-reading warns against.)
+
+For a paired design, add `type = "paired"` and use the SD of the within-person differences:
+
+```{r}
+power.t.test(delta = 2, sd = 6, power = 0.8, type = "paired")
+```
+
+## Sample size for comparing two proportions
+
+`power.prop.test()` takes the two proportions instead of a difference and SD. Suppose 30% of patients have a sore throat with the standard device, and you want to detect a reduction to 20%:
+
+```{r}
+power.prop.test(p1 = 0.30, p2 = 0.20, power = 0.8)
+```
+
+294 per group. Compare that with the 50 per group in the original trial.
+
+# Exercise 4: Power and sample size
+
+Part A: You're planning a trial of a blood-pressure-lowering intervention. The SD of systolic blood pressure is about 17 mmHg (from NHANES). How many patients per group would you need to detect a 5 mmHg difference with 80% power? With 90% power? How many should you enroll if you expect 15% dropout?
+
+Part B: The same trial measures each patient's blood pressure before and after the intervention, and compares the change between groups. If the SD of the change is about 10 mmHg, and you're still trying to detect a 5 mmHg difference with 80% power, how many patients per group would you need? Why is it so different from Part A?
+
+Part C: About 24% of NHANES participants report sleep trouble. How many people per group would a trial need to detect a reduction to 18%, with 80% power? To 12%?
 
 ```{r}
 
 ```
 
+# Choosing a test: summary
+
+| Situation | Example | R function | Check |
+|------------------|------------------|------------------|------------------|
+| Two independent groups, continuous outcome | ease by device | `t.test(y ~ group, data = )` | Plot by group; skew and outliers with small n |
+| Two groups, skewed continuous outcome | intubation time by device | `t.test(y ~ group)` if n is large enough; `wilcox.test(y ~ group)` as a check or for small samples | Last week's sample size guidelines |
+| Same people measured twice | first vs. second BP reading | `t.test(x1, x2, paired = TRUE)` | Plot the differences; same people in the same order |
+| One mean vs. a value | sleep hours vs. 7 | `t.test(y, mu = value)` |  |
+| One proportion vs. a value | first-attempt success vs. 95% | `binom.test(x, n, p = value)` |  |
+| Two independent proportions | sore throat by device | `prop.test(x = c(x1, x2), n = c(n1, n2), correct = FALSE)` | Denominators exclude missing values |
+| Two categorical variables | severity by device | `chisq.test(table(a, b))` | Expected counts ≥ 5; otherwise `fisher.test()` |
+| Two continuous variables | ease and time | `cor.test(x, y)`, `method = "spearman"` | Plot first |
+| Sample size, two means |  | `power.t.test()` | Inputs are justified, not convenient |
+| Sample size, two proportions |  | `power.prop.test()` |  |
+
+For every test, the questions from last week come first: are the observations independent (one row per person, or a paired design that the test accounts for), and does the sample represent the population? Then whether the test fits the type of data. Only then whether the data are "normal enough," judged by a plot and the sample size, not by a normality test.
+
+## Reporting tests
+
+- Report the estimate (difference in means or proportions, correlation) with its 95% CI, the exact p-value (p = 0.022, not p \< 0.05; for very small values, p \< 0.001), and which test you used.
+- Report the number analyzed in each group, especially when there were missing values.
+- In a randomized trial, don't report p-values comparing baseline characteristics between groups (Table 1). Any differences are due to chance by design, so the test answers a question no one is asking. Judge baseline imbalance by its size, not its p-value.
+
+## Checking AI output
+
+When AI writes code or text for a hypothesis test, check:
+
+- that the test matches the design: paired data analyzed as paired, a chi-squared test replaced with Fisher's test when expected counts are small, one row per person;
+- the direction of the difference: which group was subtracted from which;
+- the number of observations used, against what you expect after missing values are dropped;
+- whether it ran a normality or equal-variance test to choose the test (unnecessary), or a one-sided test without a reason given before the analysis;
+- the interpretation: "p = 0.03 means a 3% chance the result is due to chance" and "no significant difference, so the treatments are equivalent" are both common and both wrong.
+
+# More practice
+
+These use NHANES (`healthdata`).
 
 ## Exercise 5
 
-Do those with a very good ("Vgood") health level have lower cholesterol than those with a "Fair" health level?
+Is mean total cholesterol different for men and women? Plot the data, run the test, and report the result in a sentence.
 
 ```{r}
 
 ```
-
 
 ## Exercise 6
 
-What is the relative risk of females having sleep trouble to males?
+Is sleep trouble related to `health_level`? Make a table of the proportion with sleep trouble in each health level group, and run an appropriate test. What do you conclude?
 
 ```{r}
 
 ```
-
-
 
 ## Exercise 7
 
-What is the odds ratio for having sleep trouble for female participants compared to male?
+How strongly are weight and height correlated? Compute the correlation for everyone, and then separately for women and men (`group_by()` and `summarize()` with `cor()`). How do the within-gender correlations compare with the overall one? Why might combining women and men change the correlation?
 
 ```{r}
 
 ```
-
-
 
 ## Exercise 8
 
-Is the average systolic blood pressure different than 120?
+Among people aged 60 and over, is the mean of the first systolic reading above 130 mmHg? Use a one-sample t-test. Then use a paired t-test to check whether the first reading differs from the third in this age group.
 
 ```{r}
 
 ```
-
-
 
 ## Exercise 9
 
-Is systolic blood pressure measurement 2 greater than systolic blood pressure measurement 1 on average?
+You're planning a study to compare mean pulse between physically active and inactive adults. In NHANES, the SD of pulse is about 12 beats per minute in both groups, and there are about 380 people per group with a pulse measurement (from Exercise 1). How many people per group would you need to detect a difference of 3 beats per minute with 80% power? Was the NHANES sample large enough?
 
 ```{r}
 
 ```
-
-
-
-## Exercise 10
-
-Is there a relationship between sleep trouble and work status?
-
-```{r}
-
-```
-
-
-

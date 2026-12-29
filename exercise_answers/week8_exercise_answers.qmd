@@ -1,0 +1,259 @@
+---
+title: "Week 8 Exercises (Answers)"
+format:
+  html:
+    embed-resources: true
+    toc: true
+project:
+  execute-dir: project
+editor_options:
+  chunk_output_type: console
+---
+
+```{r}
+#| message: false
+library(tidyverse)
+theme_set(theme_classic() + theme(strip.background = element_blank()))
+```
+
+```{r}
+#| message: false
+lar <- read_csv("data/laryngoscope.csv") %>%
+  mutate(sore_throat = factor(sore_throat, levels = c("none", "mild", "moderate", "severe")))
+
+healthdata <- read_csv("data/nhanes.csv")
+
+healthdata <- healthdata %>%
+  mutate(
+    health_level = factor(health_level,
+                          levels = c("Poor", "Fair", "Good", "Vgood", "Excellent"),
+                          labels = c("Poor", "Fair", "Good", "Very good", "Excellent"))
+  )
+```
+
+# Exercise 1: Two-sample t-tests
+
+```{r}
+#| fig-height: 2.5
+healthdata %>%
+  filter(!is.na(pulse), !is.na(physically_active)) %>%
+  ggplot(aes(x = pulse, y = physically_active)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0, height = 0.15, alpha = 0.2) +
+  labs(x = "Pulse (beats per minute)", y = "Physically active")
+
+healthdata %>%
+  filter(!is.na(pulse), !is.na(physically_active)) %>%
+  group_by(physically_active) %>%
+  summarize(n = n(), mean = mean(pulse), sd = sd(pulse))
+
+t.test(pulse ~ physically_active, data = healthdata)
+```
+
+> Mean pulse was 72.3 beats per minute among people who were not physically active and 71.4 among those who were (difference 0.8, 95% CI −0.9 to 2.5; p = 0.33, Welch's t-test; n = 765).
+
+Check the n from the `summarize()` output: people missing pulse are dropped. The CI rules out differences larger than about 2.5 beats per minute, so if there is a difference, it's small.
+
+# Exercise 2: Paired and one-sample t-tests
+
+Part A:
+
+```{r}
+dia_both <- healthdata %>%
+  filter(!is.na(bp_dia1), !is.na(bp_dia2))
+
+nrow(dia_both)
+
+t.test(dia_both$bp_dia1, dia_both$bp_dia2, paired = TRUE)
+```
+
+The first diastolic reading averaged 0.75 mmHg higher than the second (95% CI 0.33 to 1.18; p < 0.001; n = 714). Like the systolic readings, the difference is consistent but very small.
+
+Part B:
+
+```{r}
+sys13 <- healthdata %>%
+  filter(!is.na(bp_sys1), !is.na(bp_sys3))
+
+t.test(sys13$bp_sys3, sys13$bp_sys1, paired = TRUE)
+```
+
+The third reading averaged 1.7 mmHg lower than the first (95% CI 1.2 to 2.1; p < 0.001; n = 715). (Putting `bp_sys3` first makes the difference third minus first, so negative means lower.)
+
+# Exercise 3: Proportions and categorical variables
+
+Part A:
+
+```{r}
+first_table <- table(lar$device, lar$first_attempt_success)
+first_table
+prop.table(first_table, margin = 1)
+
+chisq.test(first_table)$expected
+```
+
+The expected counts of failures are about 5.4 and 5.6: just above 5. Either a test of two proportions or Fisher's test is defensible; Fisher's is the safer choice with counts this small.
+
+```{r}
+fisher.test(first_table)
+
+prop.test(x = c(45, 43), n = c(49, 50), correct = FALSE)
+```
+
+> First-attempt intubation succeeded in 45 of 49 (92%) Macintosh patients and 43 of 50 (86%) Pentax patients (p = 0.52, Fisher's exact test).
+
+If you report the difference in proportions, include its CI: 5.8 percentage points, 95% CI −6.5 to 18.1.
+
+Part B:
+
+```{r}
+sleep_counts <- healthdata %>%
+  filter(!is.na(sleep_trouble), !is.na(physically_active)) %>%
+  group_by(physically_active) %>%
+  summarize(x = sum(sleep_trouble == "Yes"),
+            n = n(),
+            p = x / n)
+
+sleep_counts
+
+prop.test(x = sleep_counts$x, n = sleep_counts$n, correct = FALSE)
+```
+
+> 26% of people who were not physically active (104 of 395) and 21% of those who were (84 of 405) reported sleep trouble (difference 5.6 percentage points, 95% CI −0.3 to 11.4; p = 0.06).
+
+Part C:
+
+```{r}
+activity_table <- table(healthdata$health_level, healthdata$physically_active)
+activity_table
+
+chisq.test(activity_table)
+chisq.test(activity_table)$expected
+
+prop.table(activity_table, margin = 1)
+```
+
+The expected counts are all above 5 (the smallest, for the Poor group, is about 8), so the chi-squared test is fine. The p-value is very small. The proportions show the pattern: the share of people who are physically active rises steadily with self-rated health, from 11% in the Poor group to about 69% in the Excellent group. (The 95 people missing `health_level` are dropped by `table()`.)
+
+# Exercise 4: Power and sample size
+
+Part A:
+
+```{r}
+power.t.test(delta = 5, sd = 17, power = 0.8)
+power.t.test(delta = 5, sd = 17, power = 0.9)
+
+ceiling(power.t.test(delta = 5, sd = 17, power = 0.8)$n) / 0.85
+```
+
+183 per group for 80% power, 244 for 90%. With 15% dropout, enroll 183 / 0.85 = 215.3, so 216 per group.
+
+Part B:
+
+```{r}
+power.t.test(delta = 5, sd = 10, power = 0.8)
+```
+
+64 per group. Comparing the *change* removes the large differences in blood pressure between people, which leaves a much smaller SD. Because n depends on the SD squared, going from 17 to 10 cuts the sample size by a factor of about (17/10)² ≈ 2.9. (In a real trial, the SD of the change would need to come from a previous study.)
+
+Part C:
+
+```{r}
+power.prop.test(p1 = 0.24, p2 = 0.18, power = 0.8)
+power.prop.test(p1 = 0.24, p2 = 0.12, power = 0.8)
+```
+
+About 723 per group for a reduction to 18%; about 160 per group for a reduction to 12%. Halving the difference to detect roughly quadruples the sample size.
+
+# Exercise 5
+
+```{r}
+#| fig-height: 2.5
+healthdata %>%
+  filter(!is.na(cholesterol)) %>%
+  ggplot(aes(x = cholesterol, y = gender)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(width = 0, height = 0.15, alpha = 0.2) +
+  labs(x = "Total cholesterol (mmol/L)", y = NULL)
+
+healthdata %>%
+  filter(!is.na(cholesterol)) %>%
+  count(gender)
+
+t.test(cholesterol ~ gender, data = healthdata)
+```
+
+> Mean total cholesterol was 5.09 mmol/L in women (n = 393) and 5.02 mmol/L in men (n = 356) (difference 0.07, 95% CI −0.07 to 0.22; p = 0.33).
+
+The data are a little right-skewed with some high values, but with more than 350 people per group, the t-test is fine.
+
+# Exercise 6
+
+```{r}
+healthdata %>%
+  filter(!is.na(health_level), !is.na(sleep_trouble)) %>%
+  group_by(health_level) %>%
+  summarize(x = sum(sleep_trouble == "Yes"),
+            n = n(),
+            p = x / n)
+
+sleep_health <- table(healthdata$health_level, healthdata$sleep_trouble)
+chisq.test(sleep_health)
+chisq.test(sleep_health)$expected
+```
+
+The expected count of people with sleep trouble in the Poor group is about 4, below 5, so R warns. Use Fisher's exact test, or combine Poor with Fair:
+
+```{r}
+fisher.test(sleep_health)
+
+healthdata %>%
+  mutate(health_level = fct_collapse(health_level, `Poor or fair` = c("Poor", "Fair"))) %>%
+  with(table(health_level, sleep_trouble)) %>%
+  chisq.test()
+```
+
+Both say sleep trouble is related to self-rated health (p = 0.01 with Fisher's test; p = 0.03 after combining Poor and Fair). The proportions show the pattern: half of the Poor group (9 of 18) reported sleep trouble, compared with about a quarter of the Fair and Good groups and 14% to 21% of the Very good and Excellent groups. The Poor group is very small, so its proportion is imprecise.
+
+# Exercise 7
+
+```{r}
+cor(healthdata$weight, healthdata$height, use = "complete.obs")
+
+healthdata %>%
+  group_by(gender) %>%
+  summarize(correlation = cor(weight, height, use = "complete.obs"))
+```
+
+```{r}
+#| fig-height: 3
+ggplot(healthdata, aes(x = height, y = weight, color = gender)) +
+  geom_point(alpha = 0.4) +
+  labs(x = "Height (cm)", y = "Weight (kg)", color = NULL)
+```
+
+The overall correlation is 0.44; within women it's 0.30 and within men 0.43. Men are on average both taller and heavier, so combining the two groups adds a cluster of tall, heavy points and a cluster of shorter, lighter ones, which strengthens the overall relationship. Part of the overall correlation reflects the difference between men and women, not the relationship between height and weight within either group. This is one reason a correlation can mislead when another variable is related to both, and why regression, which can account for gender, is usually the better tool.
+
+# Exercise 8
+
+```{r}
+older <- healthdata %>%
+  filter(age >= 60)
+
+t.test(older$bp_sys1, mu = 130)
+
+older_both <- older %>%
+  filter(!is.na(bp_sys1), !is.na(bp_sys3))
+
+t.test(older_both$bp_sys1, older_both$bp_sys3, paired = TRUE)
+```
+
+Among 172 people aged 60 and over with a first reading, the mean was 133.7 mmHg (95% CI 130.9 to 136.6; p = 0.01 compared with 130). The first reading averaged 3.7 mmHg higher than the third (95% CI 2.6 to 4.7; p < 0.001; n = 171), a larger drop than in the full sample.
+
+# Exercise 9
+
+```{r}
+power.t.test(delta = 3, sd = 12, power = 0.8)
+```
+
+With an SD of 12, you'd need about 253 people per group. NHANES had about 380 per group with a pulse measurement, so it had more than 80% power to detect a 3-beat difference. The observed difference was smaller than that (0.8 beats), and the CI in Exercise 1 rules out differences much larger than 2.5.

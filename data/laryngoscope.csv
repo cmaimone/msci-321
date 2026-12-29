@@ -1,0 +1,100 @@
+id,device,age,sex,asa,bmi,mallampati,first_attempt_success,attempts,intubation_time,intubation_success,ease,bleeding,sore_throat
+1,Macintosh,51,female,3,56.2,1,yes,1,29,yes,5,no,none
+2,Macintosh,52,female,3,44.6,2,yes,1,29,yes,20,no,none
+3,Macintosh,37,female,3,41.6,1,no,2,91,yes,80,no,none
+4,Macintosh,20,female,3,46.32,2,no,2,77,yes,80,no,
+5,Macintosh,35,female,3,61,2,yes,1,21,yes,20,no,none
+6,Macintosh,39,female,3,44,2,yes,1,10,yes,2,no,none
+7,Macintosh,52,female,3,44,2,yes,1,13,yes,10,no,mild
+8,Macintosh,59,female,3,41.9,2,yes,1,23,yes,60,no,none
+9,Macintosh,32,female,3,47,1,yes,1,15,yes,15,no,moderate
+10,Macintosh,24,female,3,45,1,yes,1,8.96,yes,0,no,mild
+11,Macintosh,45,female,2,49.8,1,yes,1,11.57,yes,70,no,none
+12,Macintosh,29,female,3,49.22,1,yes,1,13.8,yes,85,no,severe
+13,Macintosh,28,male,3,44,3,yes,1,16.53,yes,10,no,none
+14,Macintosh,51,female,3,44,1,yes,1,16.66,yes,15,no,none
+15,Macintosh,66,male,3,46.86,2,yes,1,42.13,yes,60,no,mild
+16,Macintosh,55,female,3,39.09,2,yes,1,29.42,yes,70,no,none
+17,Macintosh,56,female,3,47.42,2,yes,1,23.6,yes,60,no,moderate
+18,Macintosh,27,female,3,45.05,1,yes,1,15.92,yes,30,no,none
+19,Macintosh,67,female,4,46.65,3,yes,1,29.45,yes,10,no,mild
+20,Macintosh,59,female,3,43,3,yes,1,21.21,yes,40,no,none
+21,Macintosh,31,female,4,37.7,1,yes,1,24.74,yes,0,no,none
+22,Macintosh,65,male,3,41.33,,yes,1,32.47,yes,40,no,none
+23,Macintosh,44,female,2,37.97,2,yes,1,23.22,yes,60,no,none
+24,Macintosh,31,female,3,39.15,2,yes,1,44.13,yes,60,no,none
+25,Macintosh,33,female,3,40.17,2,yes,1,22.98,yes,15,no,none
+26,Macintosh,51,female,3,46.92,3,yes,1,21.9,yes,5,no,none
+27,Macintosh,34,female,2,43.03,2,yes,1,25.31,yes,10,no,none
+28,Macintosh,58,female,3,37.88,2,yes,1,32,yes,30,no,moderate
+29,Macintosh,42,female,3,43,2,yes,1,25,yes,20,no,mild
+30,Macintosh,47,female,3,48.1,1,yes,1,26,yes,60,no,none
+31,Macintosh,44,female,3,46.14,1,yes,1,33,yes,60,no,mild
+32,Macintosh,68,male,3,39.46,3,yes,1,29,yes,60,no,mild
+33,Macintosh,49,male,3,42.31,3,no,2,37,yes,60,no,mild
+34,Macintosh,31,female,2,47,3,yes,1,24,yes,10,no,none
+35,Macintosh,56,female,3,39.53,2,yes,1,33,yes,80,no,none
+36,Macintosh,60,male,3,47.23,3,yes,1,39,yes,75,no,none
+37,Macintosh,65,female,3,35.01,3,yes,1,28,yes,40,no,mild
+38,Macintosh,65,female,2,32.03,1,yes,1,22,yes,15,no,none
+39,Macintosh,60,female,3,31.28,3,yes,1,27,yes,20,no,none
+40,Macintosh,63,male,3,43.14,2,yes,1,69,yes,90,no,mild
+41,Macintosh,42,female,3,37.63,2,yes,1,23,yes,5,no,none
+42,Macintosh,51,female,2,35.7,2,yes,1,19,yes,30,no,none
+43,Macintosh,72,male,3,30.92,1,no,2,87,yes,85,no,none
+44,Macintosh,38,female,3,40,2,yes,1,28,yes,10,no,none
+45,Macintosh,67,female,3,43.94,3,yes,1,29,yes,35,no,none
+46,Macintosh,37,female,2,43.1,1,yes,1,22,yes,10,no,none
+47,Macintosh,60,female,3,32.2,3,yes,1,27,yes,40,no,none
+48,Macintosh,68,male,3,34.4,2,yes,1,29,yes,70,no,mild
+49,Macintosh,61,male,3,37.3,3,yes,1,29,yes,35,no,mild
+50,Pentax AWS,50,female,3,48,4,yes,1,39,yes,10,no,none
+51,Pentax AWS,69,male,2,40,3,no,1,100,yes,40,no,none
+52,Pentax AWS,65,female,3,57,4,yes,1,34,yes,10,no,none
+53,Pentax AWS,59,female,2,46.62,3,yes,1,48,yes,60,no,severe
+54,Pentax AWS,51,female,2,43.6,2,yes,1,28,yes,30,no,none
+55,Pentax AWS,62,female,3,41,1,yes,1,49,yes,100,no,none
+56,Pentax AWS,65,female,3,41.93,3,yes,1,29.54,yes,40,no,mild
+57,Pentax AWS,34,male,4,41.4,1,no,3,87,no,100,yes,mild
+58,Pentax AWS,54,female,3,42,2,yes,1,12.42,yes,25,no,mild
+59,Pentax AWS,77,female,4,36.6,2,yes,1,59.6,yes,85,yes,none
+60,Pentax AWS,58,female,2,37.4,1,yes,1,46.61,yes,50,no,mild
+61,Pentax AWS,31,female,3,44.76,3,yes,1,38.85,yes,40,no,none
+62,Pentax AWS,34,female,2,41.9,2,yes,1,17.4,yes,60,no,none
+63,Pentax AWS,41,female,3,44.8,2,yes,1,14.25,yes,85,no,none
+64,Pentax AWS,46,female,2,35.6,1,yes,1,23.56,yes,30,no,mild
+65,Pentax AWS,40,female,3,39.68,2,yes,1,29.52,yes,80,no,mild
+66,Pentax AWS,29,female,3,40.22,2,yes,1,34.64,yes,10,no,moderate
+67,Pentax AWS,45,male,3,45.85,1,yes,1,36.5,yes,15,no,none
+68,Pentax AWS,68,female,3,36,2,yes,1,48.19,yes,90,no,none
+69,Pentax AWS,51,male,3,43.07,2,yes,1,50.08,yes,90,no,none
+70,Pentax AWS,35,female,2,44,1,yes,1,48.02,yes,70,no,none
+71,Pentax AWS,32,female,3,46.31,3,yes,1,36.04,yes,70,no,none
+72,Pentax AWS,45,female,2,35.03,2,yes,1,38.28,yes,15,no,none
+73,Pentax AWS,56,female,3,37.69,1,yes,1,31,yes,50,no,none
+74,Pentax AWS,57,female,3,43.76,1,yes,1,50,yes,60,no,none
+75,Pentax AWS,39,female,4,43.31,2,yes,1,28,yes,5,no,none
+76,Pentax AWS,34,female,3,44,2,yes,1,52,yes,10,no,mild
+77,Pentax AWS,60,female,3,43.78,1,yes,1,52,yes,80,no,none
+78,Pentax AWS,29,female,3,38,1,yes,1,44,yes,75,no,mild
+79,Pentax AWS,55,male,3,49.11,4,no,2,80,no,100,no,severe
+80,Pentax AWS,34,female,2,35.63,2,yes,1,29,yes,10,no,none
+81,Pentax AWS,57,female,3,45.48,1,yes,1,72,yes,80,no,none
+82,Pentax AWS,33,female,3,44.24,1,yes,1,38,yes,10,no,mild
+83,Pentax AWS,61,male,2,42,1,yes,1,33,yes,25,no,none
+84,Pentax AWS,48,female,3,40.03,3,yes,1,70,yes,90,no,none
+85,Pentax AWS,58,female,3,35.47,1,yes,1,35,yes,70,no,none
+86,Pentax AWS,46,female,3,36.78,1,yes,1,29,yes,60,no,none
+87,Pentax AWS,65,female,3,41.81,2,yes,1,35,yes,40,no,none
+88,Pentax AWS,44,male,3,42,2,no,3,100,no,100,no,moderate
+89,Pentax AWS,38,female,2,37.12,1,yes,1,31,yes,60,no,none
+90,Pentax AWS,52,female,2,44.2,1,no,3,98,no,100,no,moderate
+91,Pentax AWS,72,female,3,41,2,yes,1,30,yes,40,no,none
+92,Pentax AWS,52,female,2,34.1,2,yes,1,36,yes,25,no,none
+93,Pentax AWS,58,female,3,,1,yes,1,35,yes,20,no,none
+94,Pentax AWS,49,male,3,41.41,2,yes,1,47,yes,30,no,moderate
+95,Pentax AWS,58,male,3,,4,yes,1,49,yes,85,no,none
+96,Pentax AWS,51,female,2,41.1,1,yes,1,29,yes,15,no,none
+97,Pentax AWS,59,male,3,40,1,no,2,56,yes,55,no,none
+98,Pentax AWS,58,female,3,34.09,1,no,2,90,yes,90,no,moderate
+99,Pentax AWS,52,male,2,36.81,3,yes,1,34,yes,15,no,none
