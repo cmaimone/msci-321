@@ -1,0 +1,226 @@
+---
+title: "Week 10 Exercises (Answers)"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    html-math-method: mathml
+project:
+  execute-dir: project
+editor_options:
+  chunk_output_type: console
+---
+
+```{r}
+#| message: false
+library(tidyverse)
+theme_set(theme_classic() + theme(strip.background = element_blank()))
+```
+
+```{r}
+#| message: false
+healthdata <- read_csv("data/nhanes.csv")
+lar <- read_csv("data/laryngoscope.csv")
+licorice <- read_csv("data/licorice.csv")
+```
+
+# Exercise 1: Linear regression
+
+## A. Plot and fit the model
+
+```{r}
+#| fig-height: 3.5
+#| warning: false
+ggplot(healthdata, aes(x = age, y = cholesterol)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(x = "Age (years)", y = "Total cholesterol (mmol/L)")
+```
+
+The line slopes up slightly, but the points are spread widely around it at every age.
+
+```{r}
+chol_model <- lm(cholesterol ~ age, data = healthdata)
+summary(chol_model)
+```
+
+51 people were dropped because they had no cholesterol measurement. That leaves 749.
+
+## B. The slope
+
+```{r}
+confint(chol_model)
+```
+
+Cholesterol was 0.009 mmol/L higher, on average, for each additional year of age (95% CI 0.005 to 0.013, p < 0.001). The slope is statistically significant: the CI excludes 0.
+
+R² is 0.025: age explains only about 2.5% of the variation in cholesterol. Age is clearly related to average cholesterol in this sample of 800 people, but knowing someone's age tells you very little about their individual cholesterol. A statistically significant slope doesn't mean the predictor is a good predictor for individuals.
+
+## C. Predictions and the residual plot
+
+```{r}
+predict(chol_model, newdata = tibble(age = c(40, 60)), interval = "confidence")
+```
+
+The model predicts an average cholesterol of 5.00 mmol/L for 40-year-olds and 5.19 mmol/L for 60-year-olds. Those are predicted averages. Individual people of those ages vary much more (`interval = "prediction"` would show that).
+
+```{r}
+#| fig-height: 3.5
+plot(chol_model, which = 1)
+```
+
+The residuals form a cloud around 0 with roughly constant spread and no strong pattern. A straight line is reasonable; the red line is close to flat. The model fits the average trend acceptably; it just doesn't explain much of the variation.
+
+# Exercise 2: Logistic regression
+
+## A. Prepare the data
+
+```{r}
+lic30 <- licorice %>%
+  filter(!is.na(throat_pain_30min)) %>%
+  mutate(sore_throat = throat_pain_30min > 0,
+         treatment = factor(treatment, levels = c("sugar water", "licorice")))
+
+nrow(lic30)
+```
+
+## B. Unadjusted odds ratio
+
+```{r}
+lic_model <- glm(sore_throat ~ treatment, data = lic30, family = binomial)
+summary(lic_model)
+
+exp(coef(lic_model))
+exp(confint(lic_model))
+```
+
+The odds ratio for licorice compared with sugar water is 0.41 (95% CI 0.22 to 0.74), the same as the week 9 calculation. The intercept, exponentiated, is the odds of a sore throat with sugar water: 42 ÷ 74 = 0.57.
+
+The CI from `confint()` matches the week 9 formula to two decimal places here. `exp(confint.default(lic_model))` matches it exactly.
+
+## C. Adjusted odds ratios
+
+```{r}
+lic_model2 <- glm(sore_throat ~ treatment + sex + age + smoking,
+                  data = lic30, family = binomial)
+summary(lic_model2)
+
+exp(cbind(OR = coef(lic_model2), confint(lic_model2)))
+```
+
+No patients were dropped: none of the 233 is missing sex, age or smoking.
+
+- **Licorice**: adjusted OR 0.39 (95% CI 0.20 to 0.72). Adjusting changed the odds ratio very little, as expected in a randomized trial.
+- **Sex**: men had 2.6 times the odds of a sore throat of women with the same treatment, age and smoking status (95% CI 1.4 to 5.4). The CI excludes 1.
+- **Smoking**: `smoking` has three levels, and "current" is the reference (first alphabetically). Past smokers had 2.3 times the odds of current smokers (95% CI 1.1 to 4.8), a CI that excludes 1. Never smokers had an OR of 0.70 (95% CI 0.30 to 1.58), which includes 1.
+- **Age**: OR 1.00 per year (95% CI 0.98 to 1.02). No evidence of a relationship.
+
+Treat the smoking result cautiously, for three reasons:
+
+- **It doesn't follow a sensible pattern.** If smoking irritates the throat, you'd expect current smokers to have the highest odds, or at least a gradient from current to past to never. Instead, past smokers had the highest odds, and never smokers were similar to current smokers. A counterintuitive pattern like this is more likely to be chance, or to reflect some other difference between the groups, than a real effect of having quit smoking.
+- **It's one of several comparisons.** The model estimates five odds ratios besides the intercept. Testing several things at once makes it more likely that at least one will have p < 0.05 by chance, and this one (p = 0.025, lower CI limit 1.1) is near the edge.
+- **The trial wasn't designed to study smoking.** Smoking status wasn't randomized, and the smoking groups differ in other ways that aren't all in the model. Past smokers, for example, were older on average (62, compared with 54 for current smokers).
+
+The licorice odds ratio is the result the trial was designed to estimate. The other odds ratios describe associations that would need a study designed for them before you drew conclusions.
+
+# Exercise 3
+
+```{r}
+bp_model3 <- lm(bp_sys1 ~ age + gender + weight, data = healthdata)
+summary(bp_model3)
+```
+
+The coefficient for gender fell from 4.7 mm Hg (in `bp_model2`, with age and gender only) to 3.3 mm Hg. Weight is related to blood pressure (0.11 mm Hg higher per kg, for people of the same age and gender), and men weigh more on average:
+
+```{r}
+healthdata %>%
+  group_by(gender) %>%
+  summarize(mean_weight = mean(weight, na.rm = TRUE))
+```
+
+So part of the difference between men and women in `bp_model2` reflected men's higher weight. Once we compare men and women of the same age and weight, the difference is smaller. That's what adjustment does: each coefficient is a comparison with the other predictors held constant.
+
+The same 72 people were dropped as before (missing `bp_sys1`); no one is missing weight.
+
+```{r}
+#| fig-height: 3.5
+plot(bp_model3, which = 1)
+```
+
+The residual plot looks much like the one for `bp_model`: no strong curve, a slightly wider spread at higher fitted values, and a few people with readings well above the line. Nothing that would stop us using the model.
+
+# Exercise 4
+
+```{r}
+bp_high <- healthdata %>%
+  filter(!is.na(bp_sys1)) %>%
+  mutate(high_bp = bp_sys1 >= 130)
+
+high_model <- glm(high_bp ~ age + gender, data = bp_high, family = binomial)
+summary(high_model)
+
+exp(cbind(OR = coef(high_model), confint(high_model)))
+```
+
+- **Age**: each additional year of age multiplied the odds of a reading of 130 or higher by 1.07 (95% CI 1.05 to 1.08), for people of the same gender. That's about 7% higher odds per year. Over many years this adds up, because the odds are multiplied each year.
+- **Gender**: men had 1.73 times the odds of a high reading of women the same age (95% CI 1.20 to 2.50).
+
+```{r}
+predict(high_model,
+        newdata = tibble(age = c(40, 60), gender = c("female", "male")),
+        type = "response")
+```
+
+The model predicts a 15% probability of a reading of 130 or higher for a 40-year-old woman, and 52% for a 60-year-old man.
+
+# Exercise 5
+
+In the classroom notebook, `device` was reordered so that Pentax AWS is the reference group. Do the same here so the output matches:
+
+```{r}
+lar <- lar %>%
+  mutate(device = factor(device, levels = c("Pentax AWS", "Macintosh")))
+```
+
+## A. Adjusting for baseline characteristics
+
+```{r}
+ease_model2 <- lm(ease ~ device + bmi + factor(mallampati), data = lar)
+summary(ease_model2)
+confint(ease_model2)
+```
+
+Three patients were dropped: two are missing BMI and one is missing the Mallampati score.
+
+The Macintosh was rated 13.0 points easier than the Pentax AWS (95% CI 0.1 to 25.9) for patients with the same BMI and Mallampati class, close to the unadjusted difference of 13.9. As with the indomethacin trial, adjusting for characteristics measured before randomization changed little, because randomization had already balanced them between the groups.
+
+Class 1 is the reference, so each Mallampati coefficient compares that class with class 1, for patients with the same device and BMI. None of them, and not BMI either, shows a clear relationship with the difficulty rating: all the CIs include 0. The class 4 coefficient is especially uncertain (95% CI −51.6 to 26.1), because only 4 patients are in that class:
+
+```{r}
+lar %>%
+  count(mallampati)
+```
+
+The mean ratings by class also show why a single slope would be a poor fit. They don't change steadily from class 1 to class 4:
+
+```{r}
+lar %>%
+  group_by(mallampati) %>%
+  summarize(n = n(), mean_ease = mean(ease))
+```
+
+With `mallampati` as a number, the model would have estimated one slope across all four classes, assuming equal steps. Here the device difference comes out about the same either way, but that won't always be true.
+
+## B. Should we adjust for intubation time?
+
+```{r}
+lar %>%
+  group_by(device) %>%
+  summarize(mean_time = mean(intubation_time))
+```
+
+No. Intubation time isn't a characteristic of the patient before randomization; it's a result of which device was used. Intubation took longer with the Pentax AWS (45 seconds on average, compared with 30 with the Macintosh), and in week 8 we saw that longer intubations were rated harder (correlation 0.59).
+
+If we adjusted for intubation time, we'd expect the difference between devices to shrink, possibly to nothing. The model would compare intubations that took the same time, which removes the part of the device difference that comes from the Pentax AWS being slower. That part is a real effect of the device, and it's part of what we want to measure. The adjusted model would answer a different question ("for intubations that took the same time, were the devices rated differently?"), not "which device is easier to use?".
+
+The general rule: adjust for variables measured before the treatment or exposure, not for its consequences.

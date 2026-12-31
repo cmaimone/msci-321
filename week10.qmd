@@ -1,0 +1,565 @@
+---
+title: "Week 10: Linear and Logistic Regression"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    html-math-method: mathml
+editor_options:
+  chunk_output_type: console
+---
+
+# Before we start
+
+Regression models the relationship between an outcome and one or more predictors. Today is an introduction: enough to read regression output, run the basic functions in R, and connect them to the tests and measures from the last few weeks. Building and checking regression models for a real analysis is covered in the next course.
+
+We'll use two kinds of regression:
+
+- **Linear regression** (`lm()`) for a continuous outcome, like blood pressure.
+- **Logistic regression** (`glm()`) for a yes/no outcome, like whether a patient developed pancreatitis.
+
+The R code for both is almost the same. Most of what you learn about `lm()` carries over to `glm()`.
+
+# Setup
+
+```{r}
+#| message: false
+library(tidyverse)
+
+theme_set(theme_classic() + theme(strip.background = element_blank()))
+```
+
+## NHANES
+
+The main dataset for linear regression is the NHANES data from the last few weeks. As before, we're ignoring the survey weights.
+
+```{r}
+#| message: false
+healthdata <- read_csv("data/nhanes.csv")
+```
+
+The variables we'll use most are **age** (years), **gender** (female or male), **weight** (kg), **bp_sys1** (first systolic blood pressure reading, mm Hg), and **cholesterol** (total cholesterol, mmol/L).
+
+## The laryngoscope trial
+
+From week 8: 99 patients with obesity, randomized to intubation with a video laryngoscope (Pentax AWS) or the standard Macintosh laryngoscope. **device** is the randomized laryngoscope, **ease** is the anesthesiologist's rating of how hard intubation was (0 = extremely easy, 100 = extremely difficult), and **intubation_time** is the time to intubate, in seconds.
+
+```{r}
+#| message: false
+lar <- read_csv("data/laryngoscope.csv")
+```
+
+## The indomethacin trial
+
+From week 9: 602 patients at high risk of pancreatitis after ERCP, randomized to rectal indomethacin or placebo. **treatment** is indomethacin or placebo, **pancreatitis** is the outcome (yes/no), and **risk_score** is the investigators' score for risk of pancreatitis, from 1 to 5.5. The data also have **age**, **sex**, **sod** (suspected sphincter of Oddi dysfunction, yes/no) and **previous_pep** (previous pancreatitis after an ERCP, yes/no).
+
+```{r}
+#| message: false
+indo <- read_csv("data/indomethacin.csv")
+```
+
+## The licorice gargle trial
+
+Also from week 9, for an exercise: 235 patients randomized to gargle with licorice or sugar water before intubation. **throat_pain_30min** is sore throat pain from 0 to 10, 30 minutes after arrival in the recovery room. The data also have **sex**, **age**, **bmi** and **smoking** (current, past, never).
+
+```{r}
+#| message: false
+licorice <- read_csv("data/licorice.csv")
+```
+
+# Key ideas from the pre-reading
+
+- **Linear regression** fits a straight line, outcome = intercept + slope × predictor. The **slope** is the expected change in the outcome for a one-unit increase in the predictor. The line is chosen to make the squared vertical distances between the points and the line (the **residuals**) as small as possible: **ordinary least squares**.
+- With more than one predictor, each coefficient is the expected change in the outcome for a one-unit increase in that predictor, **holding the other predictors constant**. That's what "adjusted for" means in a paper.
+- A categorical predictor is compared with a **reference** category.
+- **R²** is the share of the variation in the outcome that the model explains.
+- Linear regression assumes the relationship is roughly linear, the observations are independent, and the residuals have roughly constant spread and a roughly normal distribution.
+- **Logistic regression** models the **log odds** of a yes/no outcome. Exponentiating a coefficient gives an **odds ratio**.
+
+# Linear regression
+
+## From correlation to a line
+
+**Data:** NHANES (`healthdata`).\
+**Question:** How does systolic blood pressure (`bp_sys1`) change with `age`?
+
+In week 8, correlation measured how closely two variables follow a straight line. Regression gives us the line itself. Plot first:
+
+```{r}
+#| fig-height: 3.5
+ggplot(healthdata, aes(x = age, y = bp_sys1)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm", se = FALSE) +   # lm = linear model: the least squares line
+  labs(x = "Age (years)", y = "Systolic BP (mm Hg)")
+```
+
+When you run this, ggplot warns that it removed some rows: those are the people with no blood pressure reading.
+
+`lm()` fits the same line and gives us its numbers. It uses the formula syntax from `t.test()` in week 8: outcome on the left of `~`, predictor on the right.
+
+The outcome is the y variable, on the vertical axis, and the predictor is the x variable, on the horizontal axis. You'll see this described in two ways, both with the outcome named first:
+
+- "Plot blood pressure **against** age": blood pressure on the y-axis, age on the x-axis.
+- "A regression of blood pressure **on** age": blood pressure is the outcome, age the predictor. In R, `bp_sys1 ~ age`.
+
+```{r}
+lm(bp_sys1 ~ age, data = healthdata)
+```
+
+The fitted line is
+
+$$
+\text{predicted systolic BP} = 100.1 + 0.47 \times \text{age}
+$$
+
+The **slope** says that systolic blood pressure was 0.47 mm Hg higher, on average, for each additional year of age: about 4.7 mm Hg per decade. The **intercept**, 100.1, is the predicted blood pressure at age 0. That's outside the range of the data (everyone is 20 or older), so it isn't meaningful by itself. It's where the line crosses the y-axis.
+
+## Reading the summary
+
+Save the model, then use `summary()` for the full output:
+
+```{r}
+bp_model <- lm(bp_sys1 ~ age, data = healthdata)
+summary(bp_model)
+```
+
+The parts to read:
+
+- **Coefficients table.** Each row has the estimate, its standard error, a t statistic (estimate ÷ SE), and a p-value. The p-value tests whether that coefficient is 0. For the slope, 0 would mean no linear relationship. The intercept's p-value is rarely of interest.
+- **72 observations deleted due to missingness.** `lm()` drops anyone missing any variable in the model, without asking. Always check this line. Here, 72 people had no blood pressure reading.
+- **Multiple R-squared** (0.23): age explains about 23% of the variation in systolic blood pressure. The rest is variation between people of the same age.
+- **Residual standard error** (14.8): the typical distance of a point from the line, in mm Hg.
+
+With one predictor, R² is the correlation squared:
+
+```{r}
+cor(healthdata$age, healthdata$bp_sys1, use = "complete.obs")^2
+```
+
+`confint()` gives 95% CIs for the coefficients:
+
+```{r}
+confint(bp_model)
+```
+
+> Systolic blood pressure was 0.47 mm Hg higher for each additional year of age (95% CI 0.41 to 0.54).
+
+## What the slope means
+
+The slope for a continuous predictor is the difference in the **predicted** outcome between two people whose predictor values are one unit apart. Here, comparing two people a year apart in age, the model predicts the older one's systolic blood pressure to be 0.47 mm Hg higher. It's a statement about averages: plenty of individual 51-year-olds have lower blood pressure than individual 50-year-olds.
+
+Because the model is a straight line, the slope is the same everywhere: the predicted difference between ages 30 and 31 is the same as between ages 70 and 71. That's why it's important to check that the relationship looks roughly linear (next section). For a bigger difference in age, multiply: people 10 years apart are predicted to differ by 10 × 0.47 = 4.7 mm Hg. The units of the slope are outcome units per predictor unit (here mm Hg per year), so its size depends on the units: the same relationship would give a slope 12 times smaller if age were measured in months.
+
+A slope of 0 would mean a flat line: no linear relationship. So the p-value for the slope tests the same thing as `cor.test()` from week 8, that the correlation is 0. With one predictor, they give the same t statistic and p-value:
+
+```{r}
+cor.test(healthdata$age, healthdata$bp_sys1)
+```
+
+So a binary predictor in regression corresponds to a t-test (below), and a continuous predictor corresponds to a correlation. The correlation tells you how closely the points follow a line. The slope tells you how much the outcome changes with the predictor, in the outcome's own units, which is usually what a clinical reader wants to know.
+
+## Predicted values
+
+A regression model gives us a way to predict what the outcome would be for different input values. `predict()` calculates the predicted outcome for new values of the predictor. Give it a data frame with a column named like the predictor in the model:
+
+```{r}
+new_ages <- tibble(age = c(30, 50, 70))
+
+predict(bp_model, newdata = new_ages)
+predict(bp_model, newdata = new_ages, interval = "confidence")   # 95% CI for the mean
+```
+
+The CI is for the **average** blood pressure of people that age: it's the gray band `geom_smooth()` draws when `se = TRUE`:
+
+```{r}
+#| fig-height: 3.5
+ggplot(healthdata, aes(x = age, y = bp_sys1)) +
+  geom_point(alpha = 0) +  # remove the points to see the SE below
+  geom_smooth(method = "lm", se = TRUE) +   # lm = linear model: the least squares line
+  labs(x = "Age (years)", y = "Systolic BP (mm Hg)")
+```
+
+Individual people vary much more than that. `interval = "prediction"` gives the wider range for one new person: 
+
+```{r}
+predict(bp_model, newdata = new_ages, interval = "prediction") 
+```
+
+Only predict for new values within the range of the data you fitted the model on - beyond that, there isn't evidence to support the predictions.
+
+## Checking the fit
+
+`lm()` will fit a line to any data, whether or not a line is a good description. The slope, its CI and its p-value are only trustworthy if the data roughly meet the model's assumptions. The main ones you can check with a plot are:
+
+- **The relationship is linear.** If the true relationship curves, a straight line will be too high in some places and too low in others. The slope then gives a misleading summary, and predictions will be systematically off for some values of the predictor.
+- **The spread around the line is about the same everywhere** (constant variance). If the points fan out, the line itself can still be reasonable, but the SEs, CIs and p-values will be wrong.
+- **No extreme points.** A few points far from the rest can pull the line toward them. 
+- **Normal residuals.** The model also assumes the residuals are roughly normal.
+
+The **residuals** are the vertical distances between each point and the line: observed value minus predicted value. Plotting the residuals against the fitted (predicted) values shows what the line didn't capture. If the line describes the data well, what's left over is just random variation between people. It should look like a **shapeless cloud**: centered on 0, with no pattern, and about the same spread all the way across. A pattern in the residuals means there's something systematic the model missed.
+
+Here's what these look like with made-up data, where we know the answer:
+
+```{r}
+#| fig-height: 3
+#| code-fold: true
+#| code-summary: "Code for the made-up examples"
+set.seed(10)
+x <- runif(300, 0, 10)
+examples <- bind_rows(
+  tibble(pattern = "1. Shapeless cloud: OK", fit = lm(I(2 + x + rnorm(300)) ~ x) |> list()),
+  tibble(pattern = "2. Curve: not linear", fit = lm(I(2 + 0.3 * x^2 + rnorm(300)) ~ x) |> list()),
+  tibble(pattern = "3. Funnel: spread not constant", fit = lm(I(2 + x + rnorm(300, sd = 0.3 * x)) ~ x) |> list())
+) %>%
+  mutate(fitted = map(fit, fitted), residual = map(fit, resid)) %>%
+  select(-fit) %>%
+  unnest(c(fitted, residual))
+
+ggplot(examples, aes(x = fitted, y = residual)) +
+  geom_point(alpha = 0.3) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  facet_wrap(~ pattern, scales = "free") +
+  labs(x = "Fitted values", y = "Residuals")
+```
+
+Now for the blood pressure model. `plot()` on a model from `lm()` draws diagnostic plots; `which = 1` picks the residuals against the fitted values. The red line follows the average residual across the plot, and should be close to flat.
+
+```{r}
+#| fig-height: 3.5
+plot(bp_model, which = 1)   # residuals vs fitted values
+```
+
+There's no strong curve, so a straight line is reasonable. The spread grows a little at higher fitted values, and a few people have readings far above the line (the labeled points, which are row numbers). Those are worth a look, but they don't change the overall picture. `plot(bp_model)` without `which` gives four diagnostic plots; you'll learn more about regression in the next course.
+
+If the plot shows a clear problem, the model needs to change, for example by transforming a variable, adding a curve, or using a different kind of model. Those fixes are covered in the next course. For now, the important thing is to look, and not to report a slope from a model whose residual plot shows a strong pattern.
+
+The plot can't check whether the observations are **independent**. That comes from the study design: if some people were measured more than once, or patients are clustered within clinics, ordinary regression will give SEs that are too small.
+
+# Exercise 1: Linear regression
+
+**Data:** NHANES (`healthdata`).
+
+**Question:** How does total cholesterol change with age?
+
+Part A: Make a scatterplot with `age` on the x-axis and `cholesterol` on the y-axis, and add a regression line. Then fit a linear regression with `cholesterol` as the outcome and `age` as the predictor (`cholesterol ~ age`), and look at the summary. How many people were dropped for missing values?
+
+Part B: How much higher is cholesterol expected to be for each additional year of age? Give the estimate with its 95% CI, and say whether it's statistically significant. What does R² say about how well age predicts an individual person's cholesterol?
+
+Part C: What cholesterol does the model predict for a 40-year-old and a 60-year-old? Make the residual plot. Is a straight line reasonable?
+
+```{r}
+
+```
+
+# Categorical predictors
+
+## A binary predictor is a t-test
+
+**Data:** laryngoscope trial (`lar`).\
+**Question:** Is intubation rated as harder with one device than the other?
+
+In week 8 we answered this with a t-test. Regression with `device` as the predictor gives the same answer:
+
+```{r}
+ease_model <- lm(ease ~ device, data = lar)
+summary(ease_model)
+
+t.test(ease ~ device, data = lar, var.equal = TRUE)
+```
+
+Compare the two:
+
+- The **intercept**, 38.2, is the mean rating in the **reference** group, Macintosh (R uses the first level in alphabetical order).
+- The **devicePentax AWS** coefficient, 13.9, is the difference in means: Pentax AWS minus Macintosh. `t.test()` subtracted the other way round (38.2 − 52.1 = −13.9).
+- The t statistic and p-value (0.022) are the same, apart from the sign.
+
+This is the same interpretation as a slope. R codes a binary predictor as 0 for the reference group and 1 for the other group, so "one unit higher" means going from Macintosh to Pentax AWS, and the coefficient is the difference in the predicted outcome between them.
+
+They match because regression assumes the same spread in each group, like the t-test with `var.equal = TRUE` (the default `t.test()` doesn't). The advantage of regression is that we can add more predictors.
+
+To change the reference group, set the order of the levels with `factor()`, as in week 9:
+
+```{r}
+lar <- lar %>%
+  mutate(device = factor(device, levels = c("Pentax AWS", "Macintosh")))
+
+lm(ease ~ device, data = lar) |>
+  summary()
+```
+
+A categorical predictor with more than two levels gets one coefficient for each level except the reference. Each is the difference from the reference group.
+
+## More than one predictor
+
+**Data:** NHANES (`healthdata`).\
+**Question:** Is the relationship between age and blood pressure the same after taking gender into account? Is there a difference between men and women of the same age?
+
+Add predictors with `+`:
+
+```{r}
+bp_model2 <- lm(bp_sys1 ~ age + gender, data = healthdata)
+summary(bp_model2)
+```
+
+- **age**: 0.48 mm Hg per year, comparing people of the same gender. That's about the same as without gender in the model.
+- **gendermale**: men's systolic blood pressure was 4.7 mm Hg higher than women's of the same age, on average.
+- **Intercept**: the predicted value for the reference group (women) at age 0.
+
+The model fits two parallel lines, one for each gender, 4.7 mm Hg apart:
+
+```{r}
+#| fig-height: 3.5
+healthdata %>%
+  filter(!is.na(bp_sys1)) %>%
+  mutate(predicted = predict(bp_model2, newdata = .)) %>%   # . means "the data coming through the pipe"
+  ggplot(aes(x = age, color = gender)) +
+  geom_point(aes(y = bp_sys1), alpha = 0.2) +
+  geom_line(aes(y = predicted), linewidth = 1) +
+  labs(x = "Age (years)", y = "Systolic BP (mm Hg)", color = NULL)
+```
+
+The lines are parallel because the model assumes the age slope is the same for both genders. Allowing different slopes needs an **interaction** term (`age * gender`), which is covered in the next course.
+
+# Logistic regression
+
+## Why not a straight line?
+
+**Data:** NHANES (`healthdata`).\
+**Question:** How does the chance of a high blood pressure reading (`bp_sys1` of 140 or more) change with `age`?
+
+For a yes/no outcome, we want to model the **probability** of "yes". What happens if we use linear regression? Code the outcome as 1 (high reading) or 0 (not), and plot it against age. Each point is a person, at either 0 or 1; they're spread out up and down a little (jittered) so you can see how many there are. The blue line is the linear regression:
+
+```{r}
+#| fig-height: 3.5
+bp_high <- healthdata %>%
+  filter(!is.na(bp_sys1)) %>%
+  mutate(high_140 = as.numeric(bp_sys1 >= 140))   # 1 = high reading, 0 = not
+
+ggplot(bp_high, aes(x = age, y = high_140)) +
+  geom_jitter(width = 0, height = 0.05, alpha = 0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_y_continuous(breaks = c(0, 0.5, 1)) +
+  labs(x = "Age (years)", y = "High reading (1 = yes, 0 = no)")
+```
+
+The line's height is the predicted probability of a high reading. For people in their 20s it's **below 0**, which is impossible for a probability. With a stronger predictor, the line would also go above 1. A straight line keeps going up (or down) forever, but probabilities can't.
+
+Logistic regression solves this by modeling the **log odds** of "yes" instead of the probability. Probabilities are stuck between 0 and 1, odds can be anywhere from 0 up, and log odds can take any value, so a straight line on the log odds scale works. Converted back to probabilities, that line becomes a curve that bends to stay between 0 and 1. Here's the same data with the logistic regression curve added in red:
+
+```{r}
+#| fig-height: 3.5
+ggplot(bp_high, aes(x = age, y = high_140)) +
+  geom_jitter(width = 0, height = 0.05, alpha = 0.2) +
+  geom_smooth(method = "lm", se = FALSE) +
+  geom_smooth(method = "glm", method.args = list(family = binomial),   # logistic regression
+              se = FALSE, color = "red") +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  scale_y_continuous(breaks = c(0, 0.5, 1)) +
+  labs(x = "Age (years)", y = "High reading (1 = yes, 0 = no)")
+```
+
+The curve flattens toward 0 at young ages instead of crossing it.
+
+## Reproducing the week 9 odds ratio
+
+**Data:** indomethacin trial (`indo`).\
+**Question:** How much did indomethacin (`treatment`) reduce the odds of `pancreatitis`, compared with placebo?
+
+In week 9, we answered this from the counts in a 2 × 2 table:
+
+```{r}
+indo %>%
+  count(treatment, pancreatitis)
+```
+
+| | Pancreatitis | No pancreatitis | Odds |
+|---|---:|---:|---|
+| Placebo | 52 | 255 | 52 ÷ 255 = 0.204 |
+| Indomethacin | 27 | 268 | 27 ÷ 268 = 0.101 |
+
+The **odds ratio**, indomethacin compared with placebo, divides the two odds:
+
+```{r}
+odds_plac <- 52 / 255   # placebo: with pancreatitis / without
+odds_indo <- 27 / 268   # indomethacin: with pancreatitis / without
+odds_plac
+odds_indo / odds_plac   # odds ratio
+```
+
+The odds of pancreatitis with placebo were 0.20, and the odds ratio was 0.49: the odds with indomethacin were about half the odds with placebo. Now let's get the same numbers from logistic regression.
+
+`glm()` needs the outcome as TRUE/FALSE or 1/0 (it gives an error for text like "yes" and "no"). As in week 9, set the reference group with `factor()`, so the odds ratio compares indomethacin with placebo:
+
+```{r}
+indo <- indo %>%
+  mutate(pancreatitis_yes = pancreatitis == "yes",     # TRUE / FALSE
+         treatment = factor(treatment, levels = c("placebo", "indomethacin")))
+```
+
+`glm()` stands for generalized linear model: a family of models that includes linear and logistic regression. The code looks like `lm()`, with `family = binomial` to make it logistic regression:
+
+```{r}
+indo_model <- glm(pancreatitis_yes ~ treatment, 
+                  data = indo, 
+                  family = binomial)
+summary(indo_model)
+```
+
+The coefficients are on the **log odds** scale, so they're hard to read directly. `exp()` converts them:
+
+```{r}
+exp(coef(indo_model))
+```
+
+- **Intercept**: `exp()` gives the odds of pancreatitis in the reference group, placebo: 0.20, the same as `odds_plac` (52 ÷ 255) above.
+- **treatmentindomethacin**: `exp()` gives the **odds ratio**, indomethacin compared with placebo: 0.49, the same as `odds_indo / odds_plac` above.
+
+This parallels linear regression. There, the intercept was the reference group's mean and the coefficient was the difference in means. Here, on the log odds scale, the intercept is the reference group's log odds and the coefficient is the difference in log odds. A difference in logs becomes a ratio when you exponentiate, which is why `exp()` turns the coefficient into an odds ratio.
+
+For a continuous predictor, `exp()` of the coefficient is the odds ratio for a one-unit increase: comparing people one unit apart, the odds of "yes" are multiplied by that much.
+
+For the CI, exponentiate `confint()`:
+
+```{r}
+exp(confint(indo_model))
+```
+
+"Waiting for profiling to be done..." is a message, not an error: `confint()` is calculating the CI. The odds ratio is 0.49 (95% CI 0.30 to 0.80). `confint()` uses a slightly different method ("profile likelihood") from the log-scale formula in week 9 (0.30 to 0.81). `exp(confint.default(indo_model))` reproduces the formula exactly. Either is fine to report.
+
+The p-value for `treatmentindomethacin` (0.005) tests whether the log odds ratio is 0, which is the same as an odds ratio of 1.
+
+## Adjusted odds ratios
+
+**Question:** What's the odds ratio for indomethacin, adjusted for `risk_score`, `age` and `sex`?
+
+So far, logistic regression has given the same answer as the 2 × 2 table. Its advantage is that we can add more predictors, as with `lm()`:
+
+```{r}
+indo_model2 <- glm(pancreatitis_yes ~ treatment + risk_score + age + sex,
+                   data = indo, family = binomial)
+summary(indo_model2)
+```
+
+`cbind()` puts the odds ratios and their CIs side by side:
+
+```{r}
+exp(cbind(OR = coef(indo_model2), confint(indo_model2)))
+```
+
+- **treatmentindomethacin**: the odds of pancreatitis were 0.46 times as high with indomethacin as with placebo (95% CI 0.28 to 0.76), for patients with the same risk score, age and sex.
+- **risk_score**: each one-point increase in risk score multiplied the odds of pancreatitis by 1.55 (95% CI 1.18 to 2.03), for patients with the same treatment, age and sex.
+- Age and sex had odds ratios close to 1, with wide CIs that include 1.
+
+Adjusting barely changed the odds ratio for indomethacin (0.49 to 0.46). That's expected in a randomized trial: randomization balanced the groups on risk score, age and sex, so they weren't distorting the comparison. In an observational study, adjusting can change an odds ratio a lot.
+
+> In a logistic regression adjusted for risk score, age and sex, indomethacin was associated with lower odds of pancreatitis than placebo (adjusted OR 0.46, 95% CI 0.28 to 0.76).
+
+## Predicted probabilities
+
+`predict()` works for `glm()` too. By default it gives log odds; `type = "response"` gives probabilities:
+
+```{r}
+new_patients <- tibble(treatment = c("placebo", "indomethacin"),
+                       risk_score = 2, age = 45, sex = "female")
+new_patients
+
+predict(indo_model2, newdata = new_patients, type = "response")
+```
+
+For a 45-year-old woman with a risk score of 2, the model predicts a 14.1% chance of pancreatitis with placebo and 7.1% with indomethacin.
+
+Plotting the predicted probabilities across risk scores shows two things. The lines curve: the model is a straight line on the log odds scale, not on the probability scale. (Over a wide enough range, each would flatten out near 0% and 100%, the S shape.) And the same odds ratio means a bigger difference in risk for higher-risk patients, as in week 9:
+
+```{r}
+#| fig-height: 3.5
+expand_grid(treatment = factor(c("placebo", "indomethacin"), levels = c("placebo", "indomethacin")),
+            risk_score = seq(1, 5.5, by = 0.1),
+            age = 45, sex = "female") %>%
+  mutate(probability = predict(indo_model2, newdata = ., type = "response")) %>%
+  ggplot(aes(x = risk_score, y = probability, color = treatment)) +
+  geom_line(linewidth = 1) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "Risk score", y = "Predicted risk of pancreatitis", color = NULL)
+```
+
+There are only 4 patients with risk scores above 4.5, so the right end of the curve is an extrapolation from the model, not something the data show directly.
+
+# Exercise 2: Logistic regression
+
+**Data:** licorice gargle trial (`licorice`).
+
+In week 9, you calculated the odds ratio for a sore throat 30 minutes after arrival in the recovery room, licorice compared with sugar water: 0.41 (95% CI 0.22 to 0.74).
+
+Part A: Create `lic30` as in week 9: drop patients with a missing `throat_pain_30min`, and make `sore_throat` TRUE for any pain score above 0. Set the levels of `treatment` so that sugar water is the reference (first group).
+
+Part B: Fit a logistic regression of `sore_throat` on `treatment`. Exponentiate the coefficient and its CI. Do you get the week 9 answer?
+
+Part C: Add `sex`, `age` and `smoking` to the model. What's the adjusted odds ratio for licorice? Which other predictors have CIs that exclude 1?
+
+```{r}
+
+```
+
+# Formula and function summary
+
+| You want | Linear regression | Logistic regression |
+|---|---|---|
+| Fit the model | `lm(outcome ~ predictor, data = df)` | `glm(outcome ~ predictor, data = df, family = binomial)` |
+| Outcome variable | Continuous | TRUE/FALSE or 1/0 |
+| More than one predictor | `outcome ~ x1 + x2 + x3` | `outcome ~ x1 + x2 + x3` |
+| Full output | `summary(model)` | `summary(model)` |
+| Coefficients | `coef(model)`: differences in the outcome | `exp(coef(model))`: odds ratios |
+| CIs for coefficients | `confint(model)` | `exp(confint(model))` |
+| Predictions | `predict(model, newdata = df)` | `predict(model, newdata = df, type = "response")` for probabilities |
+| Residual plot | `plot(model, which = 1)` | Not covered here |
+
+The broom package (installed with the tidyverse) turns model output into a data frame, which is easier to use in tables and plots. `broom::tidy(indo_model2, conf.int = TRUE, exponentiate = TRUE)` gives the odds ratios and CIs in one step.
+
+## Checking AI output
+
+AI tools write regression code easily, and the code usually runs. Check:
+
+- **How many observations were dropped** for missing values. `summary()` says, in a line that's easy to miss.
+- **The reference group** for each categorical predictor, and that the interpretation compares the right groups.
+- **Categories stored as numbers**, like a 1 to 4 score or a 0/1 code for a group with more than two values. R treats a numeric variable as continuous, with one slope, unless you wrap it in `factor()`. It won't warn you.
+- **The scale of logistic regression coefficients.** A raw coefficient of −0.77 is a log odds ratio, not an odds ratio and not a change in probability.
+- **Odds ratios described as risks**: "46% less likely" from an OR of 0.54 is only close to right when the outcome is rare (week 9).
+- **"Adjusted for" claims**: the variables named in the text should be the variables in the model.
+- **Causal language** from observational data: "associated with," not "caused" or "reduced," unless the predictor was randomized.
+
+# More practice
+
+## Exercise 3
+
+**Data:** NHANES (`healthdata`).
+
+Fit a linear regression of `bp_sys1` on `age`, `gender` and `weight`. How does the coefficient for gender change compared with `bp_model2`, which didn't include weight? Why might that happen? (Hint: compare the mean weight of men and women.) Make the residual plot. Does anything look concerning?
+
+```{r}
+
+```
+
+## Exercise 4
+
+**Data:** NHANES (`healthdata`).
+
+In week 9, you calculated the prevalence of a first systolic reading of at least 130 mm Hg by age quartile. Create `high_bp` (TRUE when `bp_sys1` is 130 or higher; leave out people with no reading), and fit a logistic regression of `high_bp` on `age` and `gender`. What are the odds ratios for age and for gender, with their 95% CIs? Describe each in a sentence. What's the predicted probability of a high reading for a 40-year-old woman and a 60-year-old man?
+
+```{r}
+
+```
+
+## Exercise 5
+
+**Data:** laryngoscope trial (`lar`).
+
+Part A: `bmi` and `mallampati` were recorded before randomization, and both might affect how hard intubation is. Fit a linear regression of `ease` on `device`, `bmi` and `mallampati`. How many patients were dropped? How does the difference between devices compare with the unadjusted difference from `ease_model` (13.9 points)?
+
+`mallampati` is stored as a number from 1 to 4, but it's an ordered category: the classes aren't equal steps apart. If you put `mallampati` in the formula as it is, R treats it as continuous and estimates one slope, assuming each one-class step changes `ease` by the same amount. Use `factor(mallampati)` in the formula instead, so R treats it as a category. What's the reference class, and what does each Mallampati coefficient compare? How many patients are in each class?
+
+Part B: A colleague suggests also adjusting for `intubation_time`. Don't fit that model. Instead, calculate the mean `intubation_time` for each device, and think about whether intubation time is a characteristic of the patient before randomization, or a result of which device was used. Should you adjust for it? If you did, what would you expect to happen to the difference between devices, and why?
+
+```{r}
+
+```
