@@ -1,0 +1,440 @@
+---
+title: "Week 9 Exercises (Answers)"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    html-math-method: mathml
+project:
+  execute-dir: project
+editor_options:
+  chunk_output_type: console
+---
+
+```{r}
+#| message: false
+library(tidyverse)
+theme_set(theme_classic() + theme(strip.background = element_blank()))
+```
+
+```{r}
+#| message: false
+indo <- read_csv("data/indomethacin.csv")
+licorice <- read_csv("data/licorice.csv")
+prostate <- read_csv("data/prostate.csv")
+healthdata <- read_csv("data/nhanes.csv")
+```
+
+# Exercise 1: Comparing risks
+
+## A. Define the outcome and check the counts
+
+```{r}
+licorice %>%
+  count(treatment, missing = is.na(throat_pain_30min))
+
+lic30 <- licorice %>%
+  filter(!is.na(throat_pain_30min)) %>%
+  mutate(sore_throat = throat_pain_30min > 0)
+
+nrow(lic30)
+```
+
+One patient in each group was missing the 30-minute score. That leaves 233 patients.
+
+## B. Calculate the two risks
+
+```{r}
+sore30 <- lic30 %>%
+  group_by(treatment) %>%
+  summarize(events = sum(sore_throat),
+            n = n(),
+            risk = events / n,
+            odds = events / (n - events))
+
+sore30
+```
+
+The licorice group had the lower risk (22/117, or 18.8%, compared with 42/116, or 36.2%, for sugar water).
+
+## C. Compare the groups
+
+```{r}
+risk_lic <- sore30$risk[sore30$treatment == "licorice"]
+risk_sugar <- sore30$risk[sore30$treatment == "sugar water"]
+odds_lic <- sore30$odds[sore30$treatment == "licorice"]
+odds_sugar <- sore30$odds[sore30$treatment == "sugar water"]
+
+risk_lic - risk_sugar                 # licorice minus sugar water
+arr <- risk_sugar - risk_lic          # sugar water minus licorice
+100 * arr                             # fewer sore throats per 100 patients
+risk_ratio <- risk_lic / risk_sugar
+odds_ratio <- odds_lic / odds_sugar
+nnt <- 1 / arr                        # use the unrounded proportion
+c(rr = risk_ratio, or = odds_ratio, nnt = ceiling(nnt))
+```
+
+Licorice minus sugar water gives −17.4 percentage points. Reversing the order gives the absolute risk reduction, +17.4 points. We'd expect about 17 fewer sore throats per 100 patients who gargle with licorice instead of sugar water, on average. Both ratios compare licorice with sugar water.
+
+## D. Add confidence intervals
+
+Pull the event counts and group totals from `sore30`. Subtract events from each group's total to get the number of patients without a sore throat.
+
+```{r}
+events_lic <- sore30$events[sore30$treatment == "licorice"]
+n_lic <- sore30$n[sore30$treatment == "licorice"]
+events_sugar <- sore30$events[sore30$treatment == "sugar water"]
+n_sugar <- sore30$n[sore30$treatment == "sugar water"]
+
+nonevents_lic <- n_lic - events_lic
+nonevents_sugar <- n_sugar - events_sugar
+```
+
+`prop.test()` subtracts the second risk from the first. To report the absolute reduction here, change both signs and reverse the limits.
+
+```{r}
+rd_test <- prop.test(x = c(events_lic, events_sugar),
+                     n = c(n_lic, n_sugar), correct = FALSE)
+rd_test$conf.int                 # licorice minus sugar water
+arr_ci <- -rev(rd_test$conf.int) # sugar water minus licorice
+100 * arr_ci                     # percentage points
+```
+
+Both limits of the absolute reduction are positive, so we can also calculate an NNT interval. A larger reduction means a smaller NNT. Round the estimate up and the limits outward.
+
+```{r}
+nnt_ci <- 1 / rev(arr_ci)
+c(nnt = ceiling(nnt), lower = floor(nnt_ci[1]), upper = ceiling(nnt_ci[2]))
+```
+
+For each ratio, the 95% CI is `exp(log(ratio) ± 1.96 × SE)`. The two SE formulas use different counts.
+
+```{r}
+# Risk ratio: events and totals
+se_log_rr <- sqrt(1/events_lic - 1/n_lic + 1/events_sugar - 1/n_sugar)
+exp(log(risk_ratio) + c(-1.96, 1.96) * se_log_rr)
+
+# Odds ratio: events and non-events
+se_log_or <- sqrt(1/events_lic + 1/nonevents_lic + 1/events_sugar + 1/nonevents_sugar)
+exp(log(odds_ratio) + c(-1.96, 1.96) * se_log_or)
+```
+
+Equal risks would give a difference of 0 and ratios of 1. Here the entire CI for the absolute reduction is above 0 and both ratio CIs are below 1. All three comparisons point toward fewer sore throats with licorice.
+
+## E. Report the result
+
+> At 30 minutes after arrival in the recovery room, 22 of 117 patients (18.8%) who gargled with licorice and 42 of 116 (36.2%) who gargled with sugar water reported a sore throat, an absolute risk reduction of 17.4 percentage points (95% CI 6.2 to 28.7), RR 0.52 (95% CI 0.33 to 0.81) and NNT 6 (95% CI 3 to 17).
+
+The OR is 0.41 (95% CI 0.22 to 0.74). Sore throat was common, so the OR is noticeably farther from 1 than the RR. The OR alone doesn't tell the reader how many fewer patients per 100 reported pain.
+
+# Exercise 2: Rates
+
+Part A:
+
+```{r}
+rates_aa <- prostate %>%
+  filter(!is.na(months)) %>%
+  group_by(african_american) %>%
+  summarize(n = n(),
+            events = sum(recurrence),
+            person_years = sum(months) / 12,
+            rate_per_100py = 100 * events / person_years)
+
+rates_aa
+
+# rates_aa has "no" first; rev() puts African American men in the numerator
+poisson.test(x = rev(rates_aa$events), T = rev(rates_aa$person_years))
+```
+
+> Biochemical recurrence occurred at a rate of 10.5 per 100 person-years in African American men and 5.3 per 100 person-years in other men (rate ratio 1.97, 95% CI 0.99 to 3.71).
+
+The rate in African American men was about twice as high, but there were only 14 recurrences in that group, and the CI runs from no difference to almost 4 times the rate. Without `rev()`, the rate ratio would be 0.51, the same result in the other direction.
+
+This comparison is unadjusted. Tumor characteristics, treatment and access to care could differ between groups. These data alone can't tell us why the rates differ.
+
+`poisson.test()` reports p = 0.035, while its CI just includes 1. Both come from the same exact method, but they define "two-sided" differently. With two groups, `poisson.test()` treats the 53 recurrences as fixed and asks how many would fall in the African American group if the rates were equal: that group had 15.4% of the person-years, so about 8 would be expected, and there were 14. The CI puts 2.5% in each tail of that distribution, and its lower limit lands just below 1. The p-value instead adds up every outcome in either tail that's no more likely than 14. Because the distribution is lopsided, the lower tail adds little, and the p-value comes out smaller than doubling the one-sided p-value would give (0.054, which matches the CI). The log-scale approximation used for risk ratios gives 1.97 (95% CI 1.07 to 3.63; p = 0.03). The methods only disagree because the result is right at the edge of significance. Report the CI, and describe the evidence as borderline.
+
+Part B:
+
+```{r}
+prostate %>%
+  filter(!is.na(months)) %>%
+  group_by(rbc_storage) %>%
+  summarize(n = n(),
+            events = sum(recurrence),
+            person_years = sum(months) / 12,
+            rate_per_100py = 100 * events / person_years)
+
+rates_storage <- prostate %>%
+  filter(!is.na(months), rbc_storage %in% c("older", "younger")) %>%
+  group_by(rbc_storage) %>%
+  summarize(events = sum(recurrence),
+            person_years = sum(months) / 12)
+
+rates_storage   # "older" is first, so it's the numerator
+
+poisson.test(x = rates_storage$events, T = rates_storage$person_years)
+```
+
+> Recurrence rates were 6.1, 6.5, and 5.9 per 100 person-years in men given younger, middle, and older stored blood. Comparing older with younger blood, the rate ratio was 0.98 (95% CI 0.48 to 1.99).
+
+The rates are nearly identical, which is what the study found: no evidence that the storage age of transfused blood was related to recurrence. The CI is wide, though, so the data are also consistent with a moderate effect in either direction.
+
+# Exercise 3: Diagnostic tests
+
+Part A:
+
+```{r}
+dep_table <- matrix(c(48,  60,    # screen positive: 48 with depression, 60 without
+                      12, 280),   # screen negative: 12 with depression, 280 without
+                    nrow = 2, byrow = TRUE,
+                    dimnames = list(screen = c("positive", "negative"),
+                                    depression = c("yes", "no")))
+dep_table
+
+tp <- dep_table["positive", "yes"]
+fp <- dep_table["positive", "no"]
+fn <- dep_table["negative", "yes"]
+tn <- dep_table["negative", "no"]
+
+sensitivity <- tp / (tp + fn)
+specificity <- tn / (tn + fp)
+ppv <- tp / (tp + fp)
+npv <- tn / (tn + fn)
+prevalence <- (tp + fn) / sum(dep_table)
+
+c(sensitivity = sensitivity, specificity = specificity, ppv = ppv, npv = npv,
+  prevalence = prevalence)
+```
+
+The screen identified 80% of patients with depression (sensitivity) and 82% of patients without it (specificity). Of patients who screened positive, 44% had depression (PPV); of those who screened negative, 96% didn't (NPV). In this group, 15% had depression.
+
+Part B:
+
+```{r}
+ppv_at <- function(prev, sens, spec) {
+  sens * prev / (sens * prev + (1 - spec) * (1 - prev))
+}
+
+ppv_at(0.05, sensitivity, specificity)
+```
+
+Assuming sensitivity and specificity stay the same, at 5% prevalence only 19% of positive screens would be true positives. Even at 15% prevalence, fewer than half are. A positive screen is a reason to follow up with a diagnostic interview.
+
+Part C:
+
+```{r}
+prevalence        # before screening, among all 400 patients
+fn / (fn + tn)    # depression among negative screens (1 - NPV)
+fn / (tp + fn)    # negative screens among patients with depression (1 - sensitivity)
+```
+
+Before screening, 60 of 400 patients (15%) had depression. Among those who screened negative, 12 of 292 (4.1%) had depression. Those same 12 patients were **20% of the 60 patients with depression**. The screen missed 1 in 5 cases even though its NPV was 96%.
+
+A high NPV alone doesn't establish how useful a screen is. When a condition is uncommon, most people are already free of it before screening. Would a drop from 15% to 4.1% change what you'd do next? Consider the consequences of missing a case.
+
+# Exercise 4: Percentiles
+
+`pulse` has missing values, so use `na.rm = TRUE` or filter them out.
+
+Part A:
+
+```{r}
+healthdata %>%
+  filter(!is.na(pulse), !is.na(physically_active)) %>%
+  group_by(physically_active) %>%
+  summarize(n = n(),
+            p10 = quantile(pulse, 0.10),
+            median = median(pulse),
+            p90 = quantile(pulse, 0.90))
+```
+
+The distributions are very similar: the 10th percentile is 58 beats per minute in both groups, and the median and 90th percentile are 2 beats lower in people who are physically active (70 vs. 72, and 86 vs. 88).
+
+Part B:
+
+```{r}
+pulse <- healthdata$pulse[!is.na(healthdata$pulse)]
+mean(pulse <= 95)
+```
+
+A pulse of 95 is at about the 96th percentile of this sample: about 96% of participants have a pulse of 95 or lower.
+
+Part C:
+
+```{r}
+healthdata %>%
+  filter(!is.na(cholesterol), !is.na(weight)) %>%
+  mutate(weight_quintile = ntile(weight, 5)) %>%   # 1 = lightest fifth, 5 = heaviest
+  group_by(weight_quintile) %>%
+  summarize(n = n(),
+            min_weight = min(weight),
+            max_weight = max(weight),
+            mean_cholesterol = mean(cholesterol))
+```
+
+Mean cholesterol rises from 4.9 mmol/L in the lightest quintile (37 to 64 kg) to about 5.2 in the middle quintiles, and falls back to 4.9 in the heaviest (97 to 223 kg). The relationship isn't a straight line, which quantile groups can show and a single correlation can't. Note how wide the top quintile is: "the highest quintile" covers a range of 126 kg.
+
+# Choosing a measure
+
+**A. Following patients over time.** For each clinic, divide first infections by total catheter-days at risk. Count days until the first infection, catheter removal or end of follow-up, whichever comes first. Report infections per 1,000 catheter-days and compare the two rates with a rate ratio, naming the numerator clinic. A simple percentage overlooks how long each patient was at risk.
+
+For the 7-day question, use the risk in each clinic. Everyone's day-7 outcome is known, so the numerator is the number of patients who developed an infection by day 7 and the denominator is everyone at risk at placement. Subtract the two risks and multiply by 100 to compare cases per 100 patients, stating which clinic's risk you subtracted. Divide the two risks for a risk ratio.
+
+**B. Reading a screening report.** The director wants the number of false negatives and, to know the fraction missed, the number of people with the condition. The patient starts with everyone who tested negative. The numerator is the same.
+
+| | Condition present | Condition absent |
+|---|---|---|
+| Positive | TP | FP |
+| Negative | FN | TN |
+
+- For the director, circle the "Condition present" column. The fraction missed is FN / (TP + FN) = 1 − sensitivity.
+- For the patient, circle the "Negative" row. The fraction with the condition is FN / (FN + TN) = 1 − NPV. Use data from patients like the one asking.
+
+**C. Checking a headline.** The reported odds of readmission were 40% lower with the drug. An OR of 0.60 alone can't tell us the percentage reduction in risk or how many fewer patients per 100 were readmitted. Ask for the number readmitted within 30 days and the total with known outcomes in each group. Check that both groups had comparable follow-up and that the design supports estimating risks. Subtract the drug risk from the usual-care risk and multiply by 100 to get the difference per 100 patients.
+
+# Exercise 5
+
+The patient is comparing licorice with sugar water. Report the two risks and how many fewer patients per 100 had a sore throat with licorice.
+
+```{r}
+sore4 <- licorice %>%
+  filter(!is.na(throat_pain_4hr)) %>%
+  mutate(sore_throat = throat_pain_4hr > 0) %>%
+  group_by(treatment) %>%
+  summarize(events = sum(sore_throat),
+            n = n(),
+            risk = mean(sore_throat))
+
+sore4
+
+risk4_lic <- sore4$risk[sore4$treatment == "licorice"]
+risk4_sugar <- sore4$risk[sore4$treatment == "sugar water"]
+
+risk4_lic - risk4_sugar   # licorice minus sugar water
+rd4 <- prop.test(x = sore4$events, n = sore4$n, correct = FALSE)  # licorice first
+arr4 <- risk4_sugar - risk4_lic
+100 * arr4                # sugar water minus licorice, in percentage points
+-100 * rev(rd4$conf.int)  # reverse the comparison for the CI too
+ceiling(1 / arr4)         # NNT
+```
+
+For the RR, divide licorice risk by sugar water risk. Use the 4-hour counts for the SE of log(RR).
+
+```{r}
+events4_lic <- sore4$events[sore4$treatment == "licorice"]
+n4_lic <- sore4$n[sore4$treatment == "licorice"]
+events4_sugar <- sore4$events[sore4$treatment == "sugar water"]
+n4_sugar <- sore4$n[sore4$treatment == "sugar water"]
+
+rr4 <- risk4_lic / risk4_sugar
+se_log_rr4 <- sqrt(1/events4_lic - 1/n4_lic + 1/events4_sugar - 1/n4_sugar)
+rr4
+exp(log(rr4) + c(-1.96, 1.96) * se_log_rr4)
+```
+
+For the patient, "Four hours after getting to the recovery room, about 21 in 100 patients who gargled with licorice had a sore throat compared with 45 in 100 who gargled with sugar water, a difference of about 24 fewer per 100."
+
+> Four hours after arrival in the recovery room, 24 of 117 patients (20.5%) who gargled with licorice and 52 of 116 (44.8%) who gargled with sugar water reported a sore throat, an absolute risk reduction of 24.3 percentage points (95% CI 12.7 to 36.0), RR 0.46 (95% CI 0.30 to 0.69) and NNT 5.
+
+# Exercise 6
+
+```{r}
+cc_table <- matrix(c(60,  75,    # exposed: 60 cases, 75 controls
+                     90, 225),   # not exposed: 90 cases, 225 controls
+                   nrow = 2, byrow = TRUE,
+                   dimnames = list(exposure = c("exposed", "not exposed"),
+                                   group = c("case", "control")))
+cc_table
+
+fisher.test(cc_table)
+```
+
+Or with the formula:
+
+```{r}
+odds_ratio_cc <- (60 / 75) / (90 / 225)
+odds_ratio_cc
+
+se_log_or_cc <- sqrt(1/60 + 1/75 + 1/90 + 1/225)
+exp(log(odds_ratio_cc) + c(-1.96, 1.96) * se_log_or_cc)
+```
+
+> People with the disease had twice the odds of having been exposed as people without it (odds ratio 2.0, 95% CI 1.3 to 3.0).
+
+Equivalently, exposed people had twice the odds of the disease. The two methods give nearly the same CI (1.29 to 3.10 with Fisher's test, 1.32 to 3.04 with the formula).
+
+There's no risk ratio because the investigators chose how many cases and controls to include. A third of the participants have the disease because the study was designed with 1 case for every 2 controls, so the "risk" of disease in each exposure group (60 / 135 = 44% and 90 / 315 = 29%) reflects that choice, not how common the disease is. The odds ratio doesn't depend on how many controls were sampled, so it's the measure this design can estimate. If the disease is rare, it approximates the risk ratio.
+
+# Exercise 7
+
+```{r}
+by_sod <- indo %>%
+  group_by(sod, treatment) %>%
+  summarize(events = sum(pancreatitis == "yes"),
+            n = n(),
+            risk = mean(pancreatitis == "yes"),
+            .groups = "drop")
+
+by_sod
+
+by_sod %>%
+  select(sod, treatment, risk) %>%
+  pivot_wider(names_from = treatment, values_from = risk) %>%
+  mutate(risk_diff = placebo - indomethacin,
+         risk_ratio = indomethacin / placebo,
+         nnt = ceiling(1 / risk_diff))
+```
+
+For the risk difference we used placebo minus indomethacin. For the RR we divided indomethacin risk by placebo risk.
+
+| Suspected SOD | Placebo risk | Indomethacin risk | Absolute risk reduction | RR | NNT |
+|---|---:|---:|---:|---:|---:|
+| No | 20.0% | 8.5% | 11.5 percentage points | 0.43 | 9 |
+| Yes | 16.2% | 9.3% | 6.9 percentage points | 0.57 | 15 |
+
+Both the relative and absolute benefits look larger in patients without suspected SOD. Only 107 patients were in that subgroup, with 16 cases of pancreatitis between them. The estimates are imprecise. We'd need a formal comparison of treatment effects before concluding that indomethacin works better in one group.
+
+# Exercise 8
+
+```{r}
+ppv_at <- function(prev, sens, spec) {
+  sens * prev / (sens * prev + (1 - spec) * (1 - prev))
+}
+npv_at <- function(prev, sens, spec) {
+  spec * (1 - prev) / (spec * (1 - prev) + (1 - sens) * prev)
+}
+
+ppv_at(c(0.30, 0.02), sens = 0.85, spec = 0.95)   # clinic, pharmacy
+npv_at(c(0.30, 0.02), sens = 0.85, spec = 0.95)
+```
+
+In the clinic, 88% of positive results are true positives and 94% of negative results are true negatives. In the pharmacy, only 26% of positive results are true positives (about 3 in 4 are false alarms), while 99.7% of negative results are true negatives. The test is the same in both places; the prevalence isn't. A positive result from the pharmacy should be confirmed before acting on it.
+
+With natural frequencies, out of 1,000 pharmacy customers: 20 have the condition and 17 of them test positive; 980 don't and 49 of them test positive. So 17 of the 66 positives (26%) are true positives.
+
+# Exercise 9
+
+```{r}
+sum(!is.na(prostate$preop_psa))   # patients used to find the cutoff
+psa_cutoff <- quantile(prostate$preop_psa, 0.75, na.rm = TRUE)
+psa_cutoff
+
+rates_psa <- prostate %>%
+  filter(!is.na(preop_psa), !is.na(months)) %>%
+  mutate(psa_group = if_else(preop_psa > psa_cutoff, "high", "low")) %>%
+  group_by(psa_group) %>%
+  summarize(n = n(),
+            events = sum(recurrence),
+            person_years = sum(months) / 12,
+            rate_per_100py = 100 * events / person_years)
+
+rates_psa   # "high" is first, so it's the numerator
+sum(rates_psa$n)   # patients with both PSA and follow-up time
+
+poisson.test(x = rates_psa$events, T = rates_psa$person_years)
+```
+
+> Biochemical recurrence occurred at a rate of 12.3 per 100 person-years in men with a preoperative PSA above 9 ng/mL (the cohort's 75th percentile) and 4.1 per 100 person-years in men with a PSA of 9 or below (rate ratio 3.0, 95% CI 1.7 to 5.4).
+
+We used the 313 men with a recorded PSA to find the 75th percentile. One of them lacked follow-up time, leaving 312 for the rate comparison (77 above 9 ng/mL and 235 at or below 9 ng/mL). The recurrence rate was about 3 times as high in the high-PSA group. When you report a group defined by a percentile, give the cutoff too, because "the top quartile" means different PSA levels in different cohorts.

@@ -1,0 +1,236 @@
+id,treatment,sex,age,bmi,asa,mallampati,smoking,throat_pain_30min,throat_pain_90min,throat_pain_4hr,throat_pain_pod1,cough_extubation
+1,licorice,male,67,32.98,3,2,current,0,0,0,0,no
+2,licorice,male,76,23.66,2,2,past,0,0,0,0,no
+3,licorice,male,58,26.83,2,2,current,0,0,0,0,no
+4,licorice,male,59,28.39,2,2,current,0,0,0,0,no
+5,licorice,male,73,30.45,1,1,past,0,0,0,0,no
+6,licorice,male,61,35.49,2,3,current,0,0,0,0,no
+7,licorice,male,66,25.5,3,1,current,0,0,0,0,no
+8,licorice,male,61,31.1,2,2,current,0,0,0,0,no
+9,licorice,male,83,21.22,3,1,current,0,0,0,0,no
+10,licorice,male,69,27.16,3,2,never,0,0,0,0,no
+11,licorice,male,31,19.08,2,1,current,0,0,0,0,no
+12,licorice,male,72,25.68,2,2,past,0,0,0,0,no
+13,licorice,male,66,27.64,2,2,never,0,0,0,0,no
+14,licorice,male,30,23.5,2,1,never,0,0,0,0,no
+15,licorice,male,69,20.2,3,2,never,0,0,0,0,no
+16,licorice,male,29,29.03,2,2,current,0,0,0,0,no
+17,licorice,male,71,26.3,3,1,never,0,0,0,0,no
+18,licorice,male,58,32.32,2,2,never,0,0,0,0,no
+19,licorice,male,66,30.07,2,2,past,0,0,0,0,no
+20,licorice,male,46,34.33,1,1,past,0,0,0,0,no
+21,licorice,male,55,26.29,1,2,current,0,0,0,0,no
+22,licorice,male,30,19.88,1,2,current,0,0,0,0,yes
+23,licorice,male,50,25.62,1,2,past,0,0,0,0,yes
+24,licorice,male,22,22.84,1,3,never,0,0,0,0,yes
+25,licorice,male,68,27.78,3,3,past,0,0,0,0,yes
+26,licorice,male,72,25.5,2,2,never,0,0,0,0,no
+27,licorice,male,33,20.68,1,1,never,0,0,0,0,no
+28,licorice,male,19,24.49,1,1,past,0,0,0,0,no
+29,licorice,male,36,26.23,2,2,current,0,0,0,0,no
+30,licorice,male,24,20.94,1,1,never,0,0,0,0,no
+31,licorice,male,30,21.16,2,1,current,0,0,0,0,no
+32,licorice,male,29,25.95,3,2,never,0,0,0,0,no
+33,licorice,male,27,16.72,1,2,current,0,0,0,0,yes
+34,licorice,male,59,32.61,3,2,past,0,0,0,0,yes
+35,licorice,male,68,28.98,2,2,past,0,0,0,0,yes
+36,licorice,male,53,18.73,3,3,past,0,0,0,0,no
+37,licorice,male,67,23.14,2,1,past,0,0,0,0,no
+38,licorice,male,64,26.37,2,2,past,0,0,0,2,no
+39,licorice,male,73,25.38,2,2,never,0,0,0,3,no
+40,licorice,male,76,31.18,2,2,current,0,0,0,1,no
+41,licorice,male,28,24.38,2,2,current,0,0,0,0,no
+42,licorice,male,49,31.64,2,2,current,0,0,1,0,no
+43,licorice,male,57,29.38,2,1,current,0,0,1,0,no
+44,licorice,male,63,29.39,3,1,never,0,0,1,0,no
+45,licorice,male,52,27.38,1,2,current,0,0,3,0,no
+46,licorice,male,59,22.98,2,2,current,0,0,3,2,no
+47,licorice,male,64,29.01,3,3,never,0,0,2,2,no
+48,licorice,male,71,27.77,2,2,past,0,0,2,1,no
+49,licorice,male,55,25.01,2,1,never,0,0,2,3,no
+50,licorice,male,64,28.06,2,3,current,0,0,2,1,no
+51,licorice,male,65,27.04,3,1,past,0,0,3,2,yes
+52,licorice,female,53,24.62,2,2,current,0,0,0,0,no
+53,licorice,female,44,21.05,2,1,current,0,0,0,0,no
+54,licorice,female,63,22.68,2,2,current,0,0,0,0,no
+55,licorice,female,69,20.32,1,1,current,0,0,0,0,no
+56,licorice,female,53,24.74,2,1,never,0,0,0,0,no
+57,licorice,female,55,27.24,3,1,never,0,0,0,0,no
+58,licorice,female,50,22.66,1,1,current,0,0,0,0,no
+59,licorice,female,56,22.99,3,2,current,0,0,0,0,no
+60,licorice,female,65,30.41,3,3,past,0,0,0,0,no
+61,licorice,female,60,28.93,2,2,never,0,0,0,0,no
+62,licorice,female,44,22.86,2,1,past,0,0,0,0,no
+63,licorice,female,63,22.66,3,1,past,0,0,0,0,no
+64,licorice,female,62,25.71,3,2,past,0,0,0,0,no
+65,licorice,female,41,22.77,1,1,never,0,0,0,0,no
+66,licorice,female,29,18.82,1,1,never,0,0,0,0,no
+67,licorice,female,63,25.91,2,2,past,0,0,0,0,no
+68,licorice,female,81,23.23,2,2,never,0,0,0,0,no
+69,licorice,female,63,18.75,1,1,current,0,0,0,0,no
+70,licorice,female,73,24.61,2,2,past,0,0,0,0,yes
+71,licorice,female,50,26.85,3,3,current,0,0,0,0,yes
+72,licorice,female,42,16.38,3,2,never,0,0,0,0,yes
+73,licorice,female,73,25.26,3,3,never,0,0,0,0,yes
+74,licorice,female,57,29.64,3,2,never,0,0,0,0,yes
+75,licorice,female,71,23.51,2,2,past,0,0,0,0,yes
+76,licorice,female,56,36.33,2,1,never,0,0,0,0,no
+77,licorice,female,65,30.48,3,2,never,0,0,0,0,no
+78,licorice,female,73,19.4,2,2,past,0,0,0,0,no
+79,licorice,female,48,21.2,2,3,current,0,0,0,0,no
+80,licorice,female,48,17.72,1,1,never,0,0,0,0,yes
+81,licorice,female,60,28.06,2,1,current,0,0,0,1,no
+82,licorice,female,65,33.67,2,2,never,0,0,0,1,no
+83,licorice,female,52,32.05,1,2,past,0,0,0,2,no
+84,licorice,female,47,18.36,2,2,current,0,0,0,1,no
+85,licorice,female,60,22.06,2,1,never,0,0,0,1,yes
+86,licorice,female,39,23.03,1,1,never,0,0,0,2,no
+87,licorice,female,66,25.61,3,2,past,0,0,0,0,yes
+88,licorice,female,46,19.63,1,2,current,0,0,0,0,yes
+89,licorice,female,53,28.34,2,2,current,0,0,2,0,no
+90,licorice,female,48,30.12,2,2,never,0,0,2,0,yes
+91,licorice,female,27,20.03,1,1,never,0,0,1,0,yes
+92,licorice,female,68,24.16,2,3,never,0,0,1,0,no
+93,licorice,female,66,27.85,2,1,current,0,0,2,1,no
+94,licorice,female,72,26.84,2,2,past,0,0,2,3,no
+95,licorice,female,66,27.24,2,2,never,0,1,1,1,no
+96,licorice,male,61,29.73,2,2,current,1,0,0,0,no
+97,licorice,male,45,26.81,3,1,past,1,0,0,0,no
+98,licorice,male,72,26.15,2,2,past,1,0,0,0,no
+99,licorice,male,68,26.22,2,2,past,1,0,0,0,yes
+100,licorice,male,21,20.52,2,1,current,1,0,0,0,yes
+101,licorice,male,47,28.71,1,2,current,2,0,0,0,no
+102,licorice,male,68,34.11,3,2,past,1,1,0,0,yes
+103,licorice,male,47,29.41,3,2,current,3,2,0,1,yes
+104,licorice,male,80,31.28,2,3,past,1,1,0,0,no
+105,licorice,male,47,24.61,2,3,current,1,1,0,0,yes
+106,licorice,male,75,27.34,2,2,past,1,1,0,0,no
+107,licorice,male,63,24.34,2,2,past,2,0,2,1,no
+108,licorice,male,63,22.15,3,2,current,1,0,1,2,no
+109,licorice,male,72,27.38,2,2,past,3,1,1,0,yes
+110,licorice,male,54,20.55,3,2,current,2,2,2,0,no
+111,licorice,male,66,18.47,2,2,current,1,1,1,1,yes
+112,licorice,male,66,28.63,2,1,current,1,1,2,1,yes
+113,licorice,male,70,24.58,2,2,past,NA,NA,NA,NA,NA
+114,licorice,female,76,22.48,2,2,never,1,0,0,0,no
+115,licorice,female,51,29.39,2,1,past,1,0,0,0,no
+116,licorice,female,46,19.2,2,1,never,1,0,0,0,no
+117,licorice,female,68,20.31,2,2,current,1,1,0,0,no
+118,licorice,female,68,26.12,2,1,never,4,3,1,1,yes
+119,sugar water,male,74,32.37,2,2,never,0,0,0,0,no
+120,sugar water,male,62,25.76,1,1,current,0,0,0,0,no
+121,sugar water,male,65,24.45,1,2,current,0,0,0,0,no
+122,sugar water,male,55,28.09,2,2,current,0,0,0,0,no
+123,sugar water,male,69,30.27,1,2,past,NA,NA,NA,NA,NA
+124,sugar water,male,55,20.34,1,1,current,0,0,0,0,no
+125,sugar water,male,66,28.08,3,2,current,0,0,0,0,no
+126,sugar water,male,70,22.65,2,2,past,0,0,0,0,no
+127,sugar water,male,31,20.05,1,3,current,0,0,0,0,no
+128,sugar water,male,63,27.16,2,2,past,0,0,0,0,no
+129,sugar water,male,28,20.11,1,1,never,0,0,0,0,no
+130,sugar water,male,21,20.06,1,2,current,0,0,0,0,no
+131,sugar water,male,67,22.68,3,2,never,0,0,0,0,no
+132,sugar water,male,70,27.02,2,1,never,0,0,0,0,no
+133,sugar water,male,70,30.42,2,2,past,0,0,0,0,yes
+134,sugar water,male,66,26.03,2,2,current,0,0,0,0,yes
+135,sugar water,male,18,20.05,1,1,never,0,0,0,0,no
+136,sugar water,male,65,24.34,2,1,current,0,0,0,0,no
+137,sugar water,male,22,18.31,3,2,never,0,0,0,0,no
+138,sugar water,male,65,31.21,2,2,current,0,0,0,0,no
+139,sugar water,male,40,27.76,2,2,never,0,0,0,0,no
+140,sugar water,male,54,30.04,2,3,never,0,0,0,0,yes
+141,sugar water,male,68,28.03,2,2,never,0,0,0,0,yes
+142,sugar water,male,62,23.04,2,2,current,0,0,0,0,no
+143,sugar water,male,30,21.33,1,3,never,0,0,0,0,no
+144,sugar water,male,36,30.76,2,1,current,0,0,0,0,no
+145,sugar water,male,60,20.57,3,2,current,0,0,0,0,yes
+146,sugar water,male,65,25.25,2,1,never,0,0,0,0,yes
+147,sugar water,male,45,30.86,2,2,current,0,0,0,0,no
+148,sugar water,male,73,27.13,2,2,past,0,0,0,0,yes
+149,sugar water,male,59,19.2,2,1,never,0,0,0,1,no
+150,sugar water,male,48,30.9,2,3,past,0,0,0,1,no
+151,sugar water,male,45,29.95,3,1,current,0,0,0,1,no
+152,sugar water,male,66,27.66,3,2,past,0,0,0,2,no
+153,sugar water,male,73,29.05,2,2,current,0,0,0,2,yes
+154,sugar water,male,69,27.77,3,1,current,0,0,1,0,no
+155,sugar water,male,53,31.35,3,2,past,0,0,2,0,no
+156,sugar water,male,65,24.38,2,2,current,0,0,1,1,no
+157,sugar water,male,70,26.73,2,1,current,0,0,2,1,no
+158,sugar water,male,66,33.56,2,3,current,0,0,2,2,no
+159,sugar water,male,73,33.22,2,3,current,0,0,1,1,no
+160,sugar water,female,63,23.34,3,2,current,0,0,0,0,no
+161,sugar water,female,61,31.53,3,3,never,0,0,0,0,no
+162,sugar water,female,66,25.85,2,2,never,0,0,0,0,no
+163,sugar water,female,44,20.83,1,1,never,0,0,0,0,no
+164,sugar water,female,65,17.01,3,1,never,0,0,0,0,no
+165,sugar water,female,64,26.3,2,1,never,0,0,0,0,no
+166,sugar water,female,34,20.32,1,1,current,0,0,0,0,yes
+167,sugar water,female,70,30.44,2,3,never,0,0,0,0,yes
+168,sugar water,female,63,26.57,2,2,past,0,0,0,0,yes
+169,sugar water,female,32,21.37,1,1,past,0,0,0,0,yes
+170,sugar water,female,84,22.27,2,2,never,0,0,0,0,yes
+171,sugar water,female,64,22.45,2,2,never,0,0,0,0,no
+172,sugar water,female,48,26.49,1,2,never,0,0,0,0,yes
+173,sugar water,female,58,24.8,2,2,never,0,0,0,0,no
+174,sugar water,female,81,23.63,2,2,current,0,0,0,0,no
+175,sugar water,female,73,25.04,2,2,current,0,0,0,0,no
+176,sugar water,female,67,30.8,3,3,current,0,0,0,0,no
+177,sugar water,female,60,31.57,3,4,past,0,0,0,0,no
+178,sugar water,female,79,30.49,2,2,never,0,0,0,0,no
+179,sugar water,female,53,26.56,2,2,current,0,0,0,0,no
+180,sugar water,female,35,21.61,2,1,current,0,0,0,0,no
+181,sugar water,female,68,34.11,3,3,current,0,0,0,1,yes
+182,sugar water,female,26,19.4,2,1,past,0,0,0,0,no
+183,sugar water,female,62,26.18,2,2,past,0,0,1,0,no
+184,sugar water,female,69,28.08,2,2,current,0,0,1,0,yes
+185,sugar water,female,60,28.12,2,1,past,0,0,4,1,no
+186,sugar water,female,73,25.26,2,1,past,0,0,1,1,no
+187,sugar water,female,66,18.87,2,2,never,0,0,5,2,no
+188,sugar water,female,79,23.88,3,2,never,0,0,3,2,yes
+189,sugar water,female,86,23.23,3,2,never,0,0,1,2,yes
+190,sugar water,female,42,29.76,3,2,past,0,0,2,1,no
+191,sugar water,female,56,25.25,2,2,current,0,0,1,1,no
+192,sugar water,female,48,20.76,3,1,never,0,0,1,1,no
+193,sugar water,female,38,26.93,2,2,current,0,1,2,2,yes
+194,sugar water,male,52,26.51,1,1,past,2,0,0,0,yes
+195,sugar water,male,84,23.32,2,3,past,3,0,0,0,no
+196,sugar water,male,80,21.8,3,1,never,2,2,0,0,no
+197,sugar water,male,66,27.76,3,3,past,2,2,0,0,yes
+198,sugar water,male,67,27.15,2,2,past,4,2,0,0,yes
+199,sugar water,male,82,25.69,3,2,never,2,2,0,1,no
+200,sugar water,male,54,28.41,2,3,past,2,2,1,0,no
+201,sugar water,male,65,19.93,3,1,current,2,2,1,0,no
+202,sugar water,male,81,22.06,2,2,past,2,1,1,0,yes
+203,sugar water,male,66,30.07,2,2,past,2,1,1,0,yes
+204,sugar water,male,46,23.2,1,1,current,3,2,2,0,yes
+205,sugar water,male,45,20.68,2,2,current,1,1,2,0,yes
+206,sugar water,male,76,26.26,2,2,current,3,2,2,0,no
+207,sugar water,male,45,27.47,1,2,past,3,2,2,3,no
+208,sugar water,male,84,29.91,2,2,past,1,2,1,1,no
+209,sugar water,male,45,27.76,1,2,current,2,2,1,1,no
+210,sugar water,male,64,31.18,2,2,past,2,2,1,2,no
+211,sugar water,male,54,32.18,3,2,current,2,2,3,1,no
+212,sugar water,male,73,27.43,3,3,past,2,2,3,1,yes
+213,sugar water,male,81,22.15,2,1,never,3,2,2,1,yes
+214,sugar water,male,42,22.44,2,2,current,1,1,1,1,yes
+215,sugar water,male,38,22.84,2,2,current,2,1,1,1,yes
+216,sugar water,male,62,25.77,3,2,current,2,2,2,1,yes
+217,sugar water,male,54,31.64,2,2,past,3,1,1,2,yes
+218,sugar water,male,62,28.36,2,3,never,6,4,3,2,yes
+219,sugar water,male,63,26.37,3,1,past,2,1,1,1,no
+220,sugar water,male,19,23.04,1,1,current,3,3,2,2,yes
+221,sugar water,male,67,26.54,3,2,past,4,3,1,2,yes
+222,sugar water,male,55,26.53,2,2,never,4,2,4,4,yes
+223,sugar water,male,33,23.37,2,2,current,5,4,5,2,yes
+224,sugar water,male,43,23.81,2,2,current,3,3,3,2,yes
+225,sugar water,male,69,33.39,3,3,past,3,4,3,2,yes
+226,sugar water,female,35,25.9,2,2,never,4,4,0,0,yes
+227,sugar water,female,67,16.42,2,1,never,1,1,2,0,no
+228,sugar water,female,66,20.08,2,2,never,4,4,1,0,no
+229,sugar water,female,43,17.01,3,2,past,6,4,3,2,no
+230,sugar water,female,83,27.01,2,2,current,3,4,3,2,yes
+231,sugar water,female,55,33.43,2,2,past,3,1,1,1,no
+232,sugar water,female,55,26.08,3,2,past,4,4,1,1,yes
+233,sugar water,female,43,21.97,2,2,past,4,6,6,6,yes
+234,sugar water,female,44,21.67,1,1,past,3,2,7,3,yes
+235,sugar water,female,23,15.6,3,2,never,4,2,1,1,yes

@@ -1,0 +1,765 @@
+---
+title: "Week 9: Clinical Measures"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    html-math-method: mathml
+editor_options:
+  chunk_output_type: console
+---
+
+# Before we start
+
+The pre-reading defined the measures: risks, odds, and rates; risk differences, risk ratios, odds ratios, and NNTs; sensitivity, specificity, predictive values, and likelihood ratios; and percentiles. Today is about calculating them in R, and about choosing which ones to calculate for a given question.
+
+Most of these measures are simple arithmetic on counts. The hard parts are getting the right counts in the right places (which group is the numerator, which column is the outcome, what to do with missing values) and choosing the measure that answers the question. R has no single built-in function for most of them, so we'll calculate them step by step. That's a good habit anyway: you'll know exactly what each number means.
+
+We'll use several datasets today, so each section starts by saying which one it uses.
+
+# Setup
+
+```{r}
+#| message: false
+library(tidyverse)
+library(janitor)
+
+theme_set(theme_classic() + theme(strip.background = element_blank()))
+```
+
+## The indomethacin trial
+
+The main dataset today is from the trial in the pre-reading: 602 patients at high risk of pancreatitis after ERCP, randomized to a single dose of rectal indomethacin or placebo ([Elmunzer et al., 2012](https://doi.org/10.1056/NEJMoa1111103)). The data are from the [medicaldata package](https://higgi13425.github.io/medicaldata/); we've renamed some variables and recoded values to make them easier to read.
+
+```{r}
+#| message: false
+indo <- read_csv("data/indomethacin.csv")
+```
+
+Variables:
+
+- **id**: patient ID
+- **site**: study center: UM (Michigan), IU (Indiana), UK (Kentucky), Case (Case Western)
+- **treatment**: indomethacin or placebo
+- **age**: age in years
+- **sex**: female or male
+- **risk_score**: the investigators' score for risk of pancreatitis, from 1 to 5.5 (higher = higher risk)
+- **sod**: suspected sphincter of Oddi dysfunction (SOD), a risk factor for pancreatitis (yes/no)
+- **previous_pep**: previous pancreatitis after an ERCP (yes/no)
+- **pancreatitis**: the primary outcome, pancreatitis after the procedure (yes/no)
+
+## The licorice gargle trial
+
+A second trial ([Ruetzler et al., 2013](https://doi.org/10.1213/ANE.0b013e318299a650)) randomized 236 patients having thoracic surgery (235 are in the dataset) to gargle with licorice or with sugar water before intubation, to see whether licorice would prevent a sore throat afterward. Also from the medicaldata package.
+
+```{r}
+#| message: false
+licorice <- read_csv("data/licorice.csv")
+```
+
+- **treatment**: licorice or sugar water
+- **sex**, **age**, **bmi**, **asa** (physical status 1 to 3), **mallampati** (1 to 4), **smoking** (current, past, never)
+- **throat_pain_30min**, **throat_pain_90min**, **throat_pain_4hr**, **throat_pain_pod1**: sore throat pain at rest, from 0 (none) to 10 (worst), 30 minutes, 90 minutes, and 4 hours after arrival in the recovery room, and on the morning after surgery
+- **cough_extubation**: any coughing when the breathing tube was removed (yes/no)
+
+## The prostate cancer cohort
+
+A cohort study ([Cata et al., 2011](https://doi.org/10.4065/mcp.2010.0313)) followed 316 men who received a blood transfusion during or within 30 days of surgery to remove the prostate for cancer. The researchers looked for a rise in PSA indicating that the cancer had come back (biochemical recurrence). Men were followed for different lengths of time. Also from the medicaldata package.
+
+```{r}
+#| message: false
+prostate <- read_csv("data/prostate.csv")
+```
+
+- **age**: age in years
+- **african_american**, **family_history** (of prostate cancer): yes/no
+- **preop_psa**: PSA before surgery (ng/mL)
+- **organ_confined**: whether the tumor was confined to the prostate at surgery (yes/no)
+- **rbc_storage**: how long the transfused blood had been stored (younger, middle, older): the study's main question
+- **recurrence**: 1 if the cancer recurred, 0 if follow-up ended without a recurrence
+- **months**: months from surgery to recurrence, or to the end of follow-up for men without a recurrence
+
+## NHANES
+
+And the NHANES data from the last few weeks, for percentiles. As before, we're ignoring the survey weights.
+
+```{r}
+#| message: false
+healthdata <- read_csv("data/nhanes.csv")
+```
+
+# Key ideas from the pre-reading
+
+- **Risk** is events ÷ people over a stated period; **odds** are events ÷ non-events; an **incidence rate** is events ÷ person-time.
+- **Risk difference** (in percentage points) and **NNT** are absolute measures. Label the subtraction order. For a harmful outcome reduced by treatment, NNT = 1 ÷ (control risk − treated risk), using proportions. The **risk ratio**, **relative risk reduction**, and **odds ratio** are relative measures. Report both kinds.
+- Case-control studies and logistic regression give odds ratios. When the outcome is common, don't describe an odds ratio as if it were a risk ratio.
+- When people are followed for different lengths of time, use **incidence rates** and **rate ratios**.
+- **Sensitivity** and **specificity** describe a test; **predictive values** depend on prevalence; **likelihood ratios** convert pre-test odds to post-test odds.
+- **Percentiles** describe where a value falls in a distribution: your sample's, or a reference population's.
+
+# Risks and odds for one group
+
+**Data:** indomethacin trial (`indo`).\
+**Question:** How common was pancreatitis among patients given indomethacin, and among patients given placebo? The grouping variable is `treatment`, and the outcome is `pancreatitis`.
+
+A risk is a proportion: the number with the outcome divided by the number who could have had it. `count()` gives the counts, and `tabyl()` from janitor adds percentages:
+
+```{r}
+# Number of patients in each combination of treatment and outcome
+indo %>%
+  count(treatment, pancreatitis)
+
+# The same, as a table with row percentages (the % of each treatment group with each outcome)
+indo %>%
+  tabyl(treatment, pancreatitis) %>%
+  adorn_percentages() %>%               # convert counts to row proportions
+  adorn_pct_formatting(digits = 1) %>%  # format as percentages
+  adorn_ns()                            # add the counts back in parentheses
+```
+
+For calculations, it's easier to have one row per treatment group. **Risk = events ÷ total patients** and **odds = events ÷ patients without the event**. The mean of a TRUE/FALSE variable is the proportion that's TRUE, so `mean(pancreatitis == "yes")` gives the same risk as `events / n`.
+
+```{r}
+risks <- indo %>%
+  group_by(treatment) %>%
+  summarize(events = sum(pancreatitis == "yes"),    # number with pancreatitis
+            n = n(),                                # number of patients
+            risk = mean(pancreatitis == "yes"),     # proportion with pancreatitis
+            odds = events / (n - events))           # with pancreatitis / without
+
+risks
+```
+
+The risk of pancreatitis was 9.2% with indomethacin and 16.9% with placebo. The odds were 0.10 and 0.20, a little higher than the risks (0.092 and 0.169). The gap between odds and risk grows as an outcome gets more common.
+
+Check for missing values before calculating a risk: `n()` counts every row, including people with a missing outcome, and `sum()` and `mean()` return `NA` if there are any. There are none here:
+
+```{r}
+sum(is.na(indo$pancreatitis))   # number of patients with a missing outcome
+```
+
+For these exercises, leave out patients whose outcome is missing and report how many you excluded in each group. In a real study, investigate why outcomes are missing. If patients with worse symptoms are less likely to respond, for example, excluding them can make the outcome look less common than it is.
+
+## A CI for a risk
+
+The risk in each treatment group is a proportion, so the CI methods from week 7 apply. For the indomethacin group, 27 of 295 patients had pancreatitis (from the `risks` table above):
+
+```{r}
+27 / 295                                         # the risk
+prop.test(x = 27, n = 295, correct = FALSE)$conf.int   # its 95% CI
+```
+
+# Comparing two groups
+
+**Data:** indomethacin trial (`indo`).\
+**Question:** How much did indomethacin (`treatment`) change the risk of pancreatitis (`pancreatitis`), compared with placebo?
+
+## Risk difference, risk ratio, odds ratio, and NNT
+
+Before calculating, which group had the lower risk? If we put indomethacin first, should the ratio be above or below 1?
+
+| Measure | Calculation for this trial |
+|---|---|
+| Absolute risk reduction (ARR) | Placebo risk − indomethacin risk |
+| Risk ratio (RR) | Indomethacin risk ÷ placebo risk |
+| Relative risk reduction | 1 − RR |
+| Odds ratio (OR) | Indomethacin odds ÷ placebo odds |
+| Number needed to treat (NNT) | 1 ÷ ARR, using the unrounded proportion |
+
+Pull the risks and odds from `risks`. Keep the full precision in R even when the table displays rounded numbers.
+
+```{r}
+risks
+
+# [risks$treatment == "indomethacin"] picks the value from the indomethacin row
+risk_indo <- risks$risk[risks$treatment == "indomethacin"]
+risk_plac <- risks$risk[risks$treatment == "placebo"]
+odds_indo <- risks$odds[risks$treatment == "indomethacin"]
+odds_plac <- risks$odds[risks$treatment == "placebo"]
+
+risk_diff <- risk_plac - risk_indo   # placebo minus indomethacin: the absolute risk reduction
+risk_ratio <- risk_indo / risk_plac  # indomethacin compared with placebo
+rrr <- 1 - risk_ratio                # relative risk reduction
+odds_ratio <- odds_indo / odds_plac  # indomethacin compared with placebo
+nnt <- 1 / risk_diff                 # number needed to treat
+
+risk_diff
+risk_ratio
+rrr
+odds_ratio
+ceiling(nnt)   # whole number to report
+```
+
+The risk of pancreatitis fell from 16.9% with placebo to 9.2% with indomethacin. That's an absolute reduction of 7.8 percentage points and a relative reduction of 46% (RR 0.54). **Report NNT 13.** Among patients like those in the trial, we'd expect one fewer case of pancreatitis for every 13 patients given indomethacin instead of placebo, on average. The odds ratio was 0.49, so patients given indomethacin had about half the odds of pancreatitis of patients given placebo.
+
+Two things to watch:
+
+- **Which group is which.** Placebo minus indomethacin gives +7.8 percentage points. Indomethacin minus placebo gives −7.8 percentage points. Both describe the same benefit. State the order in your comments and your report. For the ratios above, indomethacin is in the numerator.
+- **Rounding the NNT.** Round up (`ceiling(nnt)`), and only at the end.
+
+## Confidence intervals
+
+For the CIs, it helps to have the four counts from the 2 × 2 table as named variables. Here's the table, with the name we'll give each count:
+
+|              | Pancreatitis       | No pancreatitis        | Total          |
+|--------------|--------------------|------------------------|----------------|
+| Indomethacin | `events_indo` = 27 | `nonevents_indo` = 268 | `n_indo` = 295 |
+| Placebo      | `events_plac` = 52 | `nonevents_plac` = 255 | `n_plac` = 307 |
+
+In the pre-reading's notation, `events_indo` is a, `nonevents_indo` is b, `events_plac` is c, and `nonevents_plac` is d.
+
+```{r}
+# Counts from the risks table
+events_indo <- risks$events[risks$treatment == "indomethacin"]   # indomethacin, pancreatitis
+n_indo <- risks$n[risks$treatment == "indomethacin"]             # indomethacin, total
+events_plac <- risks$events[risks$treatment == "placebo"]        # placebo, pancreatitis
+n_plac <- risks$n[risks$treatment == "placebo"]                  # placebo, total
+
+nonevents_indo <- n_indo - events_indo   # indomethacin, no pancreatitis
+nonevents_plac <- n_plac - events_plac   # placebo, no pancreatitis
+```
+
+**The risk difference.** `prop.test()`, from last week, gives a CI for the difference between two proportions. Give it the number with the outcome and the size of each group:
+
+```{r}
+risk_indo - risk_plac   # the risk difference, indomethacin minus placebo
+
+rd_test <- prop.test(x = c(events_indo, events_plac),  # number with pancreatitis in each group
+                     n = c(n_indo, n_plac),            # number of patients in each group
+                     correct = FALSE)
+rd_test
+```
+
+`prop.test()` uses first risk minus second risk. Here it gives the CI for indomethacin minus placebo. To reverse the comparison, change both signs and switch the lower and upper limits.
+
+| Subtraction order | Risk difference (percentage points) | 95% CI (percentage points) |
+|---|---:|---:|
+| Indomethacin − placebo | −7.8 | −13.1 to −2.5 |
+| Placebo − indomethacin (absolute risk reduction) | +7.8 | +2.5 to +13.1 |
+
+**The NNT.** First check that the entire interval indicates a benefit. If the risk difference CI includes 0, report that interval instead of a single finite NNT interval. Here both limits of the absolute risk reduction are positive.
+
+NNT = 1 ÷ absolute risk reduction. The **largest** reduction gives the **smallest** NNT, so we reverse the limits again when taking reciprocals. Use the unrounded proportions from R.
+
+```{r}
+arr_ci <- -rev(rd_test$conf.int)   # placebo minus indomethacin, lower to upper
+arr_ci
+nnt_ci <- 1 / rev(arr_ci)         # 1 / upper reduction, then 1 / lower reduction
+nnt_ci
+c(nnt = ceiling(nnt), lower = floor(nnt_ci[1]), upper = ceiling(nnt_ci[2]))
+```
+
+The calculated limits are 7.6 and 40.8 to one decimal place. Rounding conventions vary. In this class, round the estimate up and the interval **outward** (lower limit down, upper limit up) to keep the whole calculated interval. **Report NNT 13 (95% CI 7 to 41).**
+
+**The risk ratio.** R doesn't have a built-in function for a CI for a risk ratio, but the standard formula is short. It's calculated on the log scale, where the estimate is close to normal, and converted back with `exp()`. The SE uses the counts from the 2 × 2 table, for the treated group and the control group (here, indomethacin and placebo):
+
+$$
+SE(\log RR) = \sqrt{\frac{1}{\text{events}_\text{treated}} - \frac{1}{n_\text{treated}} + \frac{1}{\text{events}_\text{control}} - \frac{1}{n_\text{control}}}
+$$
+
+The terms with the number of events are the big ones: the fewer events there are, the larger the SE and the wider the CI. That's why a trial with a rare outcome needs to be large.
+
+For both ratios below, the 95% CI is `exp(log(ratio) ± 1.96 × SE)`. In R, `c(-1.96, 1.96)` calculates the lower and upper limits together.
+
+```{r}
+# SE of the log risk ratio
+se_log_rr <- sqrt(1/events_indo - 1/n_indo + 1/events_plac - 1/n_plac)
+
+risk_ratio   # the estimate
+
+# 95% CI on the log scale (estimate ± 1.96 SE), then exp() back to a ratio.
+# c(-1.96, 1.96) * se gives the lower and upper limits in one step.
+exp(log(risk_ratio) + c(-1.96, 1.96) * se_log_rr)
+```
+
+The CI for the risk ratio is 0.35 to 0.84. It isn't symmetric around 0.54, because it was symmetric on the log scale.
+
+**The odds ratio.** The same approach works, with an SE that uses all four cells of the table:
+
+$$
+SE(\log OR) = \sqrt{\frac{1}{\text{events}_\text{treated}} + \frac{1}{\text{nonevents}_\text{treated}} + \frac{1}{\text{events}_\text{control}} + \frac{1}{\text{nonevents}_\text{control}}}
+$$
+
+```{r}
+# SE of the log odds ratio: 1 / each of the four counts, added up
+se_log_or <- sqrt(1/events_indo + 1/nonevents_indo + 1/events_plac + 1/nonevents_plac)
+
+odds_ratio   # the estimate
+
+# 95% CI on the log scale, then back to an odds ratio
+exp(log(odds_ratio) + c(-1.96, 1.96) * se_log_or)
+```
+
+The odds ratio is 0.49 (95% CI 0.30 to 0.81).
+
+**The odds ratio with `fisher.test()`.** Fisher's exact test, from last week, also gives an odds ratio and a 95% CI for it. It needs the data as a 2 × 2 table:
+
+```{r}
+indo_table <- table(indo$treatment, indo$pancreatitis)
+indo_table
+```
+
+`table()` puts the levels in alphabetical order, so the outcome columns are "no" then "yes", and the odds ratio would be the odds of *not* getting pancreatitis. Set the order you want with `factor()`, with the group you want in the numerator first and the outcome you're interested in first:
+
+```{r}
+indo_table <- table(factor(indo$treatment, levels = c("indomethacin", "placebo")),
+                    factor(indo$pancreatitis, levels = c("yes", "no")))
+indo_table
+
+fisher.test(indo_table)
+```
+
+`fisher.test()` gives an odds ratio of 0.49 (95% CI 0.29 to 0.83), with the p-value for Fisher's exact test. Both the estimate and the CI come from a different method from the formula above (an "exact" method, which doesn't rely on the normal approximation), so the numbers differ slightly.
+
+Both are fine to use. With large counts, like these, they'll be close. When any cell of the table is small (under about 5), use `fisher.test()`, because the formula's normal approximation doesn't work well, and the formula fails completely if a cell is 0. Either way, say in the methods which you used ("odds ratios with 95% CIs were calculated with Fisher's exact test" or "... with the standard log-scale method"), and report the result the same way: OR 0.49 (95% CI 0.29 to 0.83).
+
+Next week, logistic regression will give odds ratios (and their CIs) with other variables taken into account.
+
+## Reporting
+
+> Pancreatitis occurred in 27 of 295 patients (9.2%) given indomethacin and 52 of 307 (16.9%) given placebo (absolute risk reduction 7.8 percentage points, 95% CI 2.5 to 13.1, risk ratio 0.54, 95% CI 0.35 to 0.84, NNT 13, 95% CI 7 to 41).
+
+Report the counts and risks in each group, an absolute measure and a relative measure with CIs, and the NNT if it helps the reader. Add a p-value if you're testing a hypothesis (`prop.test()` gave p = 0.005).
+
+## Baseline risk and the NNT
+
+**Data:** indomethacin trial (`indo`).\
+**Question:** Does the benefit of indomethacin (`treatment`) depend on how likely patients were to get `pancreatitis` in the first place (`risk_score`)?
+
+The pre-reading showed that the same relative reduction gives very different absolute benefits, depending on the baseline risk. The trial's `risk_score` lets us see this in the data. Group patients into lower, middle, and higher risk scores, and calculate the risk of pancreatitis in each treatment group within each risk group:
+
+```{r}
+table(indo$risk_score)   # how many patients have each risk score
+
+by_risk <- indo %>%
+  # cut() turns the risk score into 3 groups, using the breaks as boundaries
+  mutate(risk_group = cut(risk_score, breaks = c(0, 1.5, 2.5, 6),
+                          labels = c("lower (1-1.5)", "middle (2-2.5)", "higher (3+)"))) %>%
+  group_by(risk_group, treatment) %>%
+  summarize(n = n(), risk = mean(pancreatitis == "yes"), .groups = "drop")
+
+by_risk
+```
+
+To compare indomethacin with placebo within each risk group, put each treatment's risk in its own column with `pivot_wider()` (week 6). Within each group, calculate the absolute risk reduction (placebo − indomethacin), RR (indomethacin ÷ placebo) and NNT (1 ÷ absolute risk reduction, rounded up).
+
+```{r}
+by_risk %>%
+  select(-n) %>%                                              # drop n, so there's one row per risk group
+  pivot_wider(names_from = treatment, values_from = risk) %>% # columns: indomethacin, placebo
+  mutate(risk_diff = placebo - indomethacin,
+         risk_ratio = indomethacin / placebo,
+         nnt = ceiling(1 / risk_diff))   # all three differences indicate benefit
+```
+
+Report **NNT 18** for the lower-risk group, **11** for the middle group, and **12** for the higher-risk group. The lower-risk group had the smallest absolute risk reduction, even though its RR (0.44) was close to the middle group's RR (0.41). The higher-risk group's RR was 0.67. These small subgroups give imprecise estimates. The published paper used different groupings and reported NNTs of 21 in the lowest-risk patients and 6 in the highest.
+
+# Exercise 1: Comparing risks
+
+**Data:** licorice gargle trial (`licorice`).\
+**Question:** Did gargling with licorice before surgery reduce the risk of a sore throat 30 minutes after arrival in the recovery room, compared with gargling with sugar water?
+
+**What you'll calculate**
+
+- **Part A** — Number of patients with missing scores in each group
+- **Part B** — Number of patients included, number with a sore throat, and the risk and odds of a sore throat in each group
+- **Part C** — Risk difference, risk ratio (RR), odds ratio (OR) and number needed to treat (NNT)
+- **Part D** — 95% confidence intervals for the risk difference, RR and OR
+
+In Part E, you'll use these results to write one sentence for a paper.
+
+## A. Define the outcome and check the counts
+
+Count the missing `throat_pain_30min` values in each treatment group. Exclude those patients for this exercise. Create `sore_throat`, which is TRUE for any pain score above 0.
+
+```{r}
+# Start with licorice. Try count(treatment, missing = is.na(throat_pain_30min)).
+# Then use filter() and mutate(). Save the result as lic30.
+
+```
+
+**Checkpoint.** After excluding two patients, you should have 233 rows. Check with `nrow(lic30)`.
+
+## B. Calculate the two risks
+
+Group `lic30` by `treatment`. Save a summary called `sore30` with the number of events, number of patients, risk and odds in each group. Which group had the lower risk?
+
+```{r}
+# events = sum(sore_throat), n = n()
+# risk = events / n, odds = events / (n - events)
+
+```
+
+**Checkpoint.** Your group sizes should be 117 for licorice and 116 for sugar water.
+
+## C. Compare the groups
+
+Use the `risk` and `odds` columns of `sore30` from part B. Pull out each group's values by treatment name, as in the indomethacin example.
+
+- Calculate the risk difference and state which risk you subtracted from which. How many fewer sore throats would you expect per 100 patients?
+- Calculate RR (licorice risk ÷ sugar water risk) and OR (licorice odds ÷ sugar water odds).
+- For a benefit, calculate NNT = 1 ÷ (sugar water risk − licorice risk). Use unrounded proportions and round the answer up.
+
+```{r}
+
+```
+
+## D. Add confidence intervals
+
+Use the counts in `sore30` to find 95% CIs for the risk difference, RR and OR from part C.
+
+**Hint.** Use the indomethacin example as a guide. The RR interval uses event counts and group totals. The OR interval uses all four cells of the 2 × 2 table. Check that each interval compares the groups in the same order as its estimate.
+
+```{r}
+
+```
+
+**Checkpoint.** If the licorice group had fewer sore throats per 100 patients, both ratios should be below 1. What would a difference of 0 or a ratio of 1 mean?
+
+## E. Report the result
+
+Write one sentence for a paper. Include the outcome and time point, counts and risks in each group, the absolute reduction and RR with their CIs, and the NNT. Would reporting only the OR give a reader a good sense of the size of the benefit?
+
+Answer: 
+
+# Rates and person-time
+
+**Data:** prostate cancer cohort (`prostate`).\
+**Question:** How often did the cancer recur, and did `recurrence` happen more often in men whose tumor had spread beyond the prostate (`organ_confined` = "no") than in men whose tumor was confined to it (`organ_confined` = "yes")?
+
+We won't calculate survival curves or hazard ratios in this course; rates are the simpler tool for data like these, where men were followed for very different lengths of time, from a few days to almost 9 years:
+
+```{r}
+summary(prostate$months)
+```
+
+One man had a recurrence but has no recorded follow-up time. We exclude both his event and his time from this calculation. In a real study, we'd try to recover the missing date before excluding a known event.
+
+A simple proportion treats a man followed for 3 months without recurrence the same as one followed for 8 years. An incidence rate uses the time each man contributed. **Rate per 100 person-years = 100 × recurrences ÷ total person-years**, where total person-years = total months ÷ 12.
+
+```{r}
+rates <- prostate %>%
+  filter(!is.na(months)) %>%                         # drop the man with no follow-up time
+  group_by(organ_confined) %>%
+  summarize(n = n(),
+            events = sum(recurrence),                # recurrence is 1/0, so sum() counts them
+            person_years = sum(months) / 12,         # total follow-up, in years
+            rate_per_100py = 100 * events / person_years)
+
+rates
+```
+
+Recurrence occurred at a rate of 12.4 per 100 person-years in men whose tumors had spread beyond the prostate, and 3.3 per 100 person-years in men whose tumors were confined to it.
+
+`poisson.test()`, built into R, compares two rates. Give it the number of events and the person-time in each group:
+
+```{r}
+poisson.test(x = rates$events,         # number of recurrences in each group (2 values)
+             T = rates$person_years)   # person-years in each group (2 values)
+```
+
+Both functions compare the first group with the second. `prop.test()` calculates first risk **minus** second risk. `poisson.test()` calculates first rate **divided by** second rate. Here `rates` lists "no" before "yes", so the rate ratio is the rate for tumors that extended beyond the prostate divided by the rate for organ-confined tumors. Recurrence was 3.7 times as frequent in the first group (95% CI 2.1 to 6.8).
+
+> Biochemical recurrence occurred at a rate of 12.4 per 100 person-years in men whose tumors extended beyond the prostate and 3.3 per 100 person-years in men with organ-confined tumors (rate ratio 3.7, 95% CI 2.1 to 6.8).
+
+# Exercise 2: Rates
+
+**Data:** prostate cancer cohort (`prostate`).
+
+Part A: Did recurrence happen more often in African American men than in other men (`african_american`)? Calculate the incidence rate of recurrence per 100 person-years for each group, and the rate ratio with its 95% CI. `poisson.test()` divides the first group's rate by the second's, and your summary table will have "no" first. To put African American men in the numerator, reverse the order, for example `poisson.test(x = rev(rates_aa$events), T = rev(rates_aa$person_years))` if your table is called `rates_aa`.
+
+These are unadjusted comparisons in an observational cohort. Differences in tumor characteristics, treatment or access to care could contribute to a difference in recurrence rates. Describe the association without attributing it to race itself.
+
+Part B: The study's main question was whether the storage age of the transfused blood (`rbc_storage`: younger, middle, older) was related to recurrence. Calculate the recurrence rate per 100 person-years for each of the three storage groups. Then calculate the rate ratio with its 95% CI comparing the "older" group with the "younger" group. (Hint: `filter()` to those two groups first, and check which one comes first in your table before you interpret the rate ratio.) What do you conclude?
+
+```{r}
+
+```
+
+# Diagnostic tests
+
+**Data:** made-up numbers for a new test (`dx_table` below).\
+**Question:** How well does a finger-stick test for anemia identify patients who have anemia, as measured by a standard lab test of hemoglobin (the reference standard)?
+
+Suppose 500 patients had both tests. For diagnostic test measures, you only need the four counts in the 2 × 2 table, so we'll enter them directly. `matrix()` creates a table from a vector of numbers. With `byrow = TRUE`, the numbers fill the first row, then the second, so you can type them in the order they appear in the table. `dimnames` labels the rows and columns:
+
+```{r}
+dx_table <- matrix(c(90,  30,    # test positive: 90 with anemia, 30 without
+                     10, 370),   # test negative: 10 with anemia, 370 without
+                   nrow = 2, byrow = TRUE,
+                   dimnames = list(test = c("positive", "negative"),
+                                   anemia = c("yes", "no")))
+dx_table
+```
+
+The table has the conventional layout for a diagnostic test: test result in the rows, the true condition (from the reference standard) in the columns, positives first. Pull out the four cells by row and column name:
+
+```{r}
+tp <- dx_table["positive", "yes"]   # true positives: test positive, have anemia
+fp <- dx_table["positive", "no"]    # false positives: test positive, no anemia
+fn <- dx_table["negative", "yes"]   # false negatives: test negative, have anemia
+tn <- dx_table["negative", "no"]    # true negatives: test negative, no anemia
+```
+
+## Sensitivity, specificity, predictive values, likelihood ratios
+
+**Which patients belong in the denominator?** Start with the reference result for sensitivity and specificity. Start with the test result for predictive values.
+
+| Starting group | Question | Calculation |
+|---|---|---|
+| Patients with anemia | What fraction test positive? | Sensitivity = 90 / (90 + 10) |
+| Patients without anemia | What fraction test negative? | Specificity = 370 / (370 + 30) |
+| Positive tests | What fraction have anemia? | PPV = 90 / (90 + 30) |
+| Negative tests | What fraction are free of anemia? | NPV = 370 / (370 + 10) |
+
+```{r}
+sensitivity <- tp / (tp + fn)              # among those with anemia: share testing positive
+specificity <- tn / (tn + fp)              # among those without: share testing negative
+ppv <- tp / (tp + fp)                      # among positive tests: share with anemia
+npv <- tn / (tn + fn)                      # among negative tests: share without anemia
+lr_pos <- sensitivity / (1 - specificity)  # likelihood ratio for a positive test
+lr_neg <- (1 - sensitivity) / specificity  # likelihood ratio for a negative test
+prevalence <- (tp + fn) / sum(dx_table)    # share of everyone tested who has anemia
+
+# c() with names prints the results together, labeled
+c(sensitivity = sensitivity, specificity = specificity, ppv = ppv, npv = npv,
+  lr_pos = lr_pos, lr_neg = lr_neg, prevalence = prevalence)
+```
+
+The finger-stick test picks up 90% of patients with anemia (sensitivity) and correctly classifies 92.5% of patients without it (specificity). Of patients who test positive, 75% have anemia (PPV): 1 in 4 positives is a false alarm. Of patients who test negative, 97% don't have anemia (NPV). In this group, 20% of patients had anemia.
+
+Sensitivity, specificity, and the predictive values are all proportions, so `binom.test()` or `prop.test()` give CIs, using the right numerator and denominator:
+
+```{r}
+sensitivity                         # estimate
+binom.test(tp, tp + fn)$conf.int    # 95% CI: true positives / everyone with anemia
+
+specificity                         # estimate
+binom.test(tn, tn + fp)$conf.int    # 95% CI: true negatives / everyone without anemia
+```
+
+## Predictive values depend on prevalence
+
+In these 500 patients, 20% had anemia. What would the PPV be in a setting where 5% of patients have anemia, or 50%? For this calculation, assume the sensitivity and specificity stay the same. You can work it out with natural frequencies (out of 1,000 people), or write the calculation as a function:
+
+```{r}
+# PPV for a given prevalence, sensitivity, and specificity:
+# true positives / (true positives + false positives), as proportions of everyone tested
+ppv_at <- function(prev, sens, spec) {
+  sens * prev / (sens * prev + (1 - spec) * (1 - prev))
+}
+
+ppv_at(c(0.05, 0.20, 0.50), sensitivity, specificity)
+
+# NPV for a given prevalence, sensitivity, and specificity:
+# true negatives / (true negatives + false negatives)
+npv_at <- function(prev, sens, spec) {
+  spec * (1 - prev) / (spec * (1 - prev) + (1 - sens) * prev)
+}
+
+npv_at(c(0.05, 0.20, 0.50), sensitivity, specificity)
+```
+
+These are small **functions**: `ppv_at()` takes the prevalence, sensitivity, and specificity, and returns the PPV, and `npv_at()` does the same for the NPV. Writing a function is worthwhile when you'd otherwise copy the same calculation several times. At 5% prevalence, only 39% of positive tests are true positives, while the NPV rises to over 99%.
+
+For a patient whose pre-test probability is 5%, we can also use **post-test odds = pre-test odds × LR+** after a positive test. Convert probability to odds with p / (1 − p), then convert odds back with odds / (1 + odds).
+
+```{r}
+pre_odds <- 0.05 / (1 - 0.05)        # probability to odds
+post_odds <- pre_odds * lr_pos       # after a positive test
+post_odds / (1 + post_odds)          # odds back to probability
+```
+
+# Exercise 3: Diagnostic tests
+
+**Data:** made-up numbers.\
+\
+A two-question screening questionnaire for depression was given to 400 primary care patients, who also had a diagnostic interview with a psychologist (the reference standard). The results:
+
+|                 | Depression | No depression |
+|-----------------|------------|---------------|
+| Screen positive | 48         | 60            |
+| Screen negative | 12         | 280           |
+
+Part A: Enter the counts into a 2 × 2 table with `matrix()`, and calculate the sensitivity, specificity, PPV, NPV, and prevalence.
+
+Part B: What would the PPV be in a setting where 5% of patients have depression? Would you use a positive screen to diagnose depression, or to decide who needs a diagnostic interview?
+
+Part C: In the original 400 patients, how common was depression before screening? Among patients who screened negative, how common was it? What fraction of patients with depression did the screen miss? Explain why those last two fractions have different denominators.
+
+```{r}
+
+```
+
+# Percentiles
+
+**Data:** NHANES (`healthdata`).
+
+## Quantiles of your data
+
+`quantile()` gives any percentiles you ask for with `probs`:
+
+```{r}
+# 5th, 25th, 50th, 75th, and 95th percentiles of cholesterol
+quantile(healthdata$cholesterol, probs = c(0.05, 0.25, 0.5, 0.75, 0.95), na.rm = TRUE)
+```
+
+By group, `quantile()` works inside `summarize()` when it returns one number:
+
+```{r}
+healthdata %>%
+  group_by(gender) %>%
+  summarize(p10 = quantile(cholesterol, 0.10, na.rm = TRUE),   # 10th percentile
+            median = median(cholesterol, na.rm = TRUE),        # 50th percentile
+            p90 = quantile(cholesterol, 0.90, na.rm = TRUE))   # 90th percentile
+```
+
+`quantile()` has nine calculation methods (`type = 1` to `9`); the default, type 7, is fine. Other software may use a different default, which can give slightly different results in small samples.
+
+## Percentile rank
+
+To go the other way, from a value to its percentile rank, calculate the proportion of observations at or below the value:
+
+```{r}
+chol <- healthdata$cholesterol[!is.na(healthdata$cholesterol)]  # drop missing values
+mean(chol <= 6.2)   # proportion of people with cholesterol at or below 6.2
+```
+
+A cholesterol of 6.2 mmol/L is at about the 87th percentile of this sample. `percent_rank()` from dplyr gives every observation's percentile rank at once (with a slightly different definition: the share of the *other* values that are lower):
+
+```{r}
+healthdata %>%
+  filter(!is.na(cholesterol)) %>%
+  mutate(chol_pct = percent_rank(cholesterol)) %>%   # percentile rank, from 0 to 1
+  select(id, cholesterol, chol_pct) %>%
+  arrange(desc(cholesterol)) %>%                     # highest cholesterol first
+  head()
+```
+
+## Quantile groups
+
+**Question:** How does the share of people with a high blood pressure reading change with age?
+
+Papers often divide an exposure into quartiles or quintiles and compare an outcome across them. `ntile()` assigns each value to one of *n* equal-sized groups. Here, we'll divide NHANES participants into quartiles of age, and calculate the share of each quartile with a first systolic reading (`bp_sys1`) of 130 or higher:
+
+```{r}
+bp_quartiles <- healthdata %>%
+  filter(!is.na(bp_sys1)) %>%
+  mutate(age_quartile = ntile(age, 4)) %>%   # 1 = youngest quarter, 4 = oldest
+  group_by(age_quartile) %>%
+  summarize(min_age = min(age),
+            max_age = max(age),
+            n = n(),
+            prevalence = mean(bp_sys1 >= 130))  # share with a reading of 130 or higher
+
+bp_quartiles
+```
+
+NHANES is a cross-sectional survey. We're estimating the **prevalence of a first systolic reading of at least 130 mm Hg** at the survey visit. A single reading doesn't establish a diagnosis of hypertension, and we haven't followed participants over time to see who develops it. The **prevalence ratio** here is the proportion with a high reading in the oldest quartile divided by that in the youngest.
+
+```{r}
+bp_quartiles$prevalence[4] / bp_quartiles$prevalence[1]   # oldest quartile / youngest
+```
+
+A high reading was about 6.6 times as common in the oldest quarter of participants (59 to 80) as in the youngest (20 to 32).
+
+Because `ntile()` makes groups of equal size, people with the same value can end up in neighboring groups: some 32-year-olds are in the first quartile and some in the second. That's usually fine for description. When you report quantile groups, give the cutoffs (here, the age ranges), because "the highest quartile" means different things in different samples.
+
+# Exercise 4: Percentiles
+
+**Data:** NHANES (`healthdata`).
+
+`pulse` has missing values, so use `na.rm = TRUE` in `quantile()`, or filter them out first.
+
+Part A: What are the 10th, 50th, and 90th percentiles of `pulse` for people who are and aren't physically active (`physically_active`)?
+
+Part B: A patient has a resting `pulse` of 95 beats per minute. What's their percentile rank in the NHANES sample?
+
+Part C: Divide NHANES participants with a `cholesterol` measurement into quintiles of `weight`. Report the weight range and the mean cholesterol in each quintile.
+
+```{r}
+
+```
+
+## Checking AI output
+
+AI tools are good at this arithmetic, and they are also good at producing plausible numbers for the wrong comparison. When AI writes code or text for these measures, check:
+
+- the direction of each comparison. Which risk was subtracted from which? Which group is in the numerator of a ratio? Is the outcome column "yes" or "no"?
+- whether an odds ratio is described as a risk ("twice as likely") when the outcome is common;
+- whether people were followed for different lengths of time, so that a rate (events ÷ person-time) was needed instead of a simple proportion (events ÷ people);
+- whether a PPV or NPV from one study is being applied to patients in a setting where the condition is more or less common. Assuming sensitivity and specificity remain the same in the new population, predictive values don't. Recalculate them with the new setting's prevalence, as with `ppv_at()` above;
+- whether "percent" and "percentage points" are used correctly.
+
+# Choosing a measure
+
+Discuss these questions with a partner without using R. Name the measure you'd use, say who or what belongs in the denominator, and explain your choice. If you need more information, say what you'd ask for.
+
+**A. Following patients over time.** Two clinics track the first infection after catheter placement. Patients contribute between 2 and 90 days of follow-up. A colleague wants to compare the percentage of patients who ever had an infection. How would you compare how often infections occurred while the catheters were in place? What would change if the question were about the chance of infection by day 7 and everyone had a known day-7 outcome?
+
+**B. Reading a screening report.** A clinic director asks, "How many of the patients with the condition did we miss?" A patient asks, "My result was negative. How likely is it that I still have the condition?" Would the same fraction answer both questions? Sketch a 2 × 2 table and circle the people each person is asking about.
+
+**C. Checking a headline.** A headline says a drug cuts readmissions by 40%. The only number in the abstract is an odds ratio of 0.60 for the drug compared with usual care. What can you say from that number? What would you need to estimate how many fewer patients per 100 would be readmitted within 30 days?
+
+# More practice
+
+For each exercise, first decide which measure (or measures) answer the question, then calculate them.
+
+## Exercise 5
+
+**Data:** licorice gargle trial (`licorice`).\
+\
+A patient asks: "If I do the licorice gargle before surgery, how much less likely am I to have a sore throat 4 hours after I get to the recovery room?" Calculate what you'd tell them (use `throat_pain_4hr`, any pain above 0; two patients have a missing value). Which comparison will help the patient most? State which group you used as the reference. Write one sentence for the patient and one for a paper.
+
+```{r}
+
+```
+
+## Exercise 6
+
+**Data:** made-up numbers below.\
+\
+A case-control study recruited 150 patients with a disease and 300 controls without it, and asked about a particular exposure:
+
+|             | Cases (disease) | Controls (no disease) |
+|-------------|-----------------|-----------------------|
+| Exposed     | 60              | 75                    |
+| Not exposed | 90              | 225                   |
+
+Enter the counts into a 2 × 2 table with `matrix()`, as in the diagnostic test section, and calculate the odds ratio for the exposure with its 95% CI (`fisher.test()` works on a matrix, as well as on a table from `table()`). Write a sentence reporting it. Why can't you calculate a risk ratio from this study?
+
+```{r}
+
+```
+
+## Exercise 7
+
+**Data:** indomethacin trial (`indo`).\
+\
+Was the benefit of indomethacin (`treatment`) similar in patients with and without suspected sphincter of Oddi dysfunction (`sod`)? Calculate the risk of `pancreatitis` with indomethacin and with placebo, the risk difference, and the risk ratio, separately for patients with and without suspected SOD. Label the subtraction order and the numerator group. What do you notice about the relative and absolute effects?
+
+```{r}
+
+```
+
+## Exercise 8
+
+**Data:** made-up numbers below.
+
+A rapid test for a condition has sensitivity 85% and specificity 95%. A clinic uses it in patients with symptoms, where about 30% have the condition, and a pharmacy offers it to anyone, where about 2% have it. In each setting, what share of positive results are true positives? What share of negative results are true negatives? (`ppv_at()` and `npv_at()` from the diagnostic test section will help.)
+
+```{r}
+
+```
+
+## Exercise 9
+
+**Data:** prostate cancer cohort (`prostate`).
+
+Did `recurrence` happen more often in men with a high PSA before surgery? Divide the men into those with a preoperative PSA (`preop_psa`) above the cohort's 75th percentile and those at or below it (some men are missing `preop_psa`; leave them out). Calculate the recurrence rate per 100 person-years in each group (use `months` and exclude anyone missing follow-up time from the rate calculation), and the rate ratio with its 95% CI.
+
+Hints: `quantile(prostate$preop_psa, 0.75, na.rm = TRUE)` gives the cutoff. Then create a group variable, for example `psa_group = if_else(preop_psa > cutoff, "high", "low")`, and check which group comes first before you interpret the rate ratio.
+
+```{r}
+
+```
